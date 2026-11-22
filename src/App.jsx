@@ -16,6 +16,7 @@ import ClientFile from './crm/ClientFile'
 import Review from './crm/Review'
 import Leads from './crm/Leads'
 import Data from './crm/Data'
+import Income from './crm/Income'
 
 const crmRoutes = [
   ['/crm', Today],
@@ -25,6 +26,7 @@ const crmRoutes = [
   ['/crm/review', Review],
   ['/crm/leads', Leads],
   ['/crm/data', Data],
+  ['/crm/income', Income],
 ]
 
 export default function App() {

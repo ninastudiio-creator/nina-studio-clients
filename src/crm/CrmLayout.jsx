@@ -26,6 +26,7 @@ export default function CrmLayout({ children }) {
         </NavLink>
         <NavLink to="/crm/clients">לקוחות</NavLink>
         <NavLink to="/crm/leads">לידים</NavLink>
+        <NavLink to="/crm/income">הכנסות</NavLink>
         <NavLink to="/crm/data">נתונים</NavLink>
         <NavLink to="/crm/review">
           לבדיקה {counts.review > 0 && <span className="count">{counts.review}</span>}
