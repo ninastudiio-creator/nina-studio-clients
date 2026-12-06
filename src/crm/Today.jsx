@@ -84,8 +84,10 @@ export default function Today() {
   const elsewhere = open.filter((o) => ['client', 'neutral'].includes(owner(o)))
   const inProgress = elsewhere.filter((o) => !isLate(stages, o)).sort(byAge)
   const atClient = inProgress.filter((o) => owner(o) === 'client')
-  // Everything at the printer / in shipping stays in its column however long it takes (it shows as late, but is never moved out).
-  const atPrinter = elsewhere.filter((o) => owner(o) === 'neutral').sort(byAge)
+  // Printing and shipping never drop out of their lists however long they take: an old one may mean something went wrong.
+  // Shipping is closed by hand (Hagar tells the bot / CRM).
+  const atPrinter = elsewhere.filter((o) => o.stage === 'printing').sort(byAge)
+  const inShipping = elsewhere.filter((o) => o.stage === 'shipping').sort(byAge)
   const late = elsewhere.filter((o) => isLate(stages, o) && owner(o) !== 'neutral').sort(byAge)
   const LEAD_LATE = { new: 1, talking: 5, offer_sent: 4 }
   const followUps = leads.filter((l) => daysSince(l.last_contact_at || l.stage_since) > LEAD_LATE[l.stage])
@@ -106,7 +108,7 @@ export default function Today() {
           <div className="kpis">
             <div className="kpi"><b>{mine.length}</b><span>מחכות לך</span></div>
             <div className="kpi"><b>{atClient.length}</b><span>אצל הלקוחה</span></div>
-            <div className="kpi"><b>{atPrinter.length}</b><span>בדפוס ובמשלוח</span></div>
+            <div className="kpi"><b>{atPrinter.length}</b><span>בדפוס</span></div>
             <div className="kpi"><b>{late.length + onHold.length}</b><span>כדאי לבדוק</span></div>
           </div>
 
@@ -121,14 +123,20 @@ export default function Today() {
               {atClient.map((o) => <OrderRow key={o.id} order={o} stages={stages} showTopic={multi.has(o.client_id)} />)}
             </TodayCard>
 
-            <TodayCard accent="neutral" title={`🖨️ בדפוס ובמשלוח (${atPrinter.length})`}>
+            <TodayCard accent="neutral" title={`🖨️ בדפוס (${atPrinter.length})`}>
               {atPrinter.length === 0 && <p className="muted">אין כרגע.</p>}
               {atPrinter.map((o) => <OrderRow key={o.id} order={o} stages={stages} showTopic={multi.has(o.client_id)} />)}
             </TodayCard>
           </div>
 
-          {(toCheck > 0 || recent.length > 0) && <h2 className="today-sub">כדאי להציץ</h2>}
+          {(toCheck > 0 || recent.length > 0 || inShipping.length > 0) && <h2 className="today-sub">כדאי להציץ</h2>}
           <div className="today-grid today-secondary">
+            {inShipping.length > 0 && (
+              <TodayCard accent="neutral" title={`📦 במשלוח (${inShipping.length})`}>
+                {inShipping.map((o) => <OrderRow key={o.id} order={o} stages={stages} showTopic={multi.has(o.client_id)} />)}
+              </TodayCard>
+            )}
+
             {(late.length > 0 || onHold.length > 0 || reviewCount > 0) && (
               <TodayCard accent="alert" title={`⚠️ כדאי לבדוק (${late.length + onHold.length})`}>
                 {late.length > 0 && <div className="muted today-group">עברו יותר זמן מהרגיל</div>}
