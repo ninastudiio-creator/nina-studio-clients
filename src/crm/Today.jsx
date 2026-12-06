@@ -84,8 +84,9 @@ export default function Today() {
   const elsewhere = open.filter((o) => ['client', 'neutral'].includes(owner(o)))
   const inProgress = elsewhere.filter((o) => !isLate(stages, o)).sort(byAge)
   const atClient = inProgress.filter((o) => owner(o) === 'client')
-  const atPrinter = inProgress.filter((o) => owner(o) === 'neutral')
-  const late = elsewhere.filter((o) => isLate(stages, o)).sort(byAge)
+  // Everything at the printer / in shipping stays in its column however long it takes (it shows as late, but is never moved out).
+  const atPrinter = elsewhere.filter((o) => owner(o) === 'neutral').sort(byAge)
+  const late = elsewhere.filter((o) => isLate(stages, o) && owner(o) !== 'neutral').sort(byAge)
   const LEAD_LATE = { new: 1, talking: 5, offer_sent: 4 }
   const followUps = leads.filter((l) => daysSince(l.last_contact_at || l.stage_since) > LEAD_LATE[l.stage])
   const recent = loading ? [] : orders.filter((o) => daysSince(o.created_at) <= 2 && !o.legacy_ref)
