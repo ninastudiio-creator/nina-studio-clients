@@ -19,7 +19,7 @@ export default function SetPassword() {
     const { error } = await supabase.auth.updateUser({ password })
     setSaving(false)
     if (error) return setError('השמירה נכשלה. אולי הלינק מהמייל פג תוקף, נסי לבקש חדש.')
-    navigate('/crm', { replace: true })
+    navigate('/home', { replace: true })
   }
 
   return (

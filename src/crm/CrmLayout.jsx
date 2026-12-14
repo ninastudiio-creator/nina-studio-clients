@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import './crm.css'
 
@@ -18,21 +18,25 @@ export default function CrmLayout({ children }) {
     <div className="crm">
       <nav className="crm-nav">
         <div className="crm-nav-logo">
-          Nina Studio<small>מערכת לקוחות · אלבומים</small>
+          Nina Studio<small>מערכת לקוחות</small>
         </div>
-        <NavLink to="/crm" end>היום</NavLink>
+        <NavLink to="/home">השבוע שלי</NavLink>
+        <NavLink to="/crm/income">הכנסות</NavLink>
+        <NavLink to="/crm/data">נתונים</NavLink>
+        <div className="crm-nav-group albums">אלבומים</div>
+        <NavLink to="/crm" end>היום באלבומים</NavLink>
         <NavLink to="/crm/orders">
           הזמנות {counts.open > 0 && <span className="count">{counts.open}</span>}
         </NavLink>
         <NavLink to="/crm/clients">לקוחות</NavLink>
         <NavLink to="/crm/leads">לידים</NavLink>
-        <NavLink to="/crm/income">הכנסות</NavLink>
-        <NavLink to="/crm/data">נתונים</NavLink>
         <NavLink to="/crm/review">
           לבדיקה {counts.review > 0 && <span className="count">{counts.review}</span>}
         </NavLink>
+        <div className="crm-nav-group websites">אתרים</div>
+        <NavLink to="/websites" end>דשבורד אתרים</NavLink>
+        <NavLink to="/websites/all">לקוחות ופרויקטים</NavLink>
         <div className="spacer" />
-        <Link to="/websites">לקוחות אתרים ←</Link>
         <button onClick={() => supabase.auth.signOut()}>התנתקות</button>
       </nav>
       <main className="crm-main">{children}</main>

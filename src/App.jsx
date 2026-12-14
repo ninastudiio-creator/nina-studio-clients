@@ -1,8 +1,6 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import ProtectedRoute from './components/ProtectedRoute'
 import Login from './pages/Login'
-import ClientsList from './pages/ClientsList'
-import ClientDetail from './pages/ClientDetail'
 import SurveyHub from './pages/SurveyHub'
 import SurveyEditor from './pages/SurveyEditor'
 import SurveyResponses from './pages/SurveyResponses'
@@ -17,8 +15,19 @@ import Review from './crm/Review'
 import Leads from './crm/Leads'
 import Data from './crm/Data'
 import Income from './crm/Income'
+import WebDashboard from './crm/WebDashboard'
+import MyWeek from './crm/MyWeek'
+import WebClientFile from './crm/WebClientFile'
+import WebProjects from './crm/WebProjects'
+
+// The old website client page now lives in the CRM.
+function OldClientRedirect() {
+  const { clientId } = useParams()
+  return <Navigate to={`/websites/${clientId}`} replace />
+}
 
 const crmRoutes = [
+  ['/home', MyWeek],
   ['/crm', Today],
   ['/crm/orders', Orders],
   ['/crm/clients', Clients],
@@ -27,6 +36,9 @@ const crmRoutes = [
   ['/crm/leads', Leads],
   ['/crm/data', Data],
   ['/crm/income', Income],
+  ['/websites', WebDashboard],
+  ['/websites/all', WebProjects],
+  ['/websites/:clientId', WebClientFile],
 ]
 
 export default function App() {
@@ -37,27 +49,12 @@ export default function App() {
         <Route path="/set-password" element={<ProtectedRoute><SetPassword /></ProtectedRoute>} />
         <Route path="/survey/:token" element={<PublicSurvey />} />
 
-        <Route path="/" element={<Navigate to="/crm" replace />} />
+        <Route path="/" element={<Navigate to="/home" replace />} />
         {crmRoutes.map(([path, Page]) => (
           <Route key={path} path={path} element={<ProtectedRoute><Page /></ProtectedRoute>} />
         ))}
 
-        <Route
-          path="/websites"
-          element={
-            <ProtectedRoute>
-              <ClientsList />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/clients/:clientId"
-          element={
-            <ProtectedRoute>
-              <ClientDetail />
-            </ProtectedRoute>
-          }
-        />
+        <Route path="/clients/:clientId" element={<OldClientRedirect />} />
         <Route
           path="/clients/:clientId/documents/:documentId"
           element={

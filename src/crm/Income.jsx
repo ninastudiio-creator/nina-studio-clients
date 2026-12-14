@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
 import { PRODUCTS, money, dateText } from './lib'
+import { ARMS } from './tasks'
 
 // Money that actually came in, from Morning receipts (synced hourly by the WhatsApp agent).
 // Counted: 320 tax invoice/receipt + 400 receipt, minus 330 credit notes.
@@ -124,9 +125,9 @@ function insights(docs, year, view) {
     if (view.ytdDelta <= -10) out.push(`מתחילת השנה נכנס ${-view.ytdDelta}% פחות מאשר באותה תקופה ב-${year - 1}.`)
     else if (view.ytdDelta >= 10) out.push(`מתחילת השנה נכנס ${view.ytdDelta}% יותר מאשר באותה תקופה ב-${year - 1} 🎉`)
   }
-  const albums = view.split.albums, other = view.split.other
-  if (albums + other > 0 && other / (albums + other) > 0.25) {
-    out.push(`${Math.round((other / (albums + other)) * 100)}% מההכנסות השנה לא משויכות להזמנת אלבום (אתרים או קבלות שלא שויכו).`)
+  const { albums, websites } = view.split
+  if (view.arm === 'all' && albums + websites > 0) {
+    out.push(`השנה ${Math.round((websites / (albums + websites)) * 100)}% מההכנסות הגיעו מאתרים ו-${Math.round((albums / (albums + websites)) * 100)}% מאלבומים.`)
   }
   return out
 }
@@ -137,11 +138,13 @@ export default function Income() {
   const [year, setYear] = useState(new Date().getFullYear())
   const [showTable, setShowTable] = useState(false)
   const [error, setError] = useState('')
+  const [arm, setArm] = useState('all')
+  const [expected, setExpected] = useState(null)
 
   const load = () => {
     supabase
       .from('morning_documents')
-      .select('id, number, type, document_date, amount, client_name, description, url, order_id, match_method, orders(id, product, profit, price, client_id)')
+      .select('id, number, type, document_date, amount, client_name, description, url, order_id, match_method, arm, project_id, orders(id, product, profit, price, client_id)')
       .order('document_date', { ascending: false })
       .then(({ data, error }) => {
         if (error) setError(error.message)
@@ -160,7 +163,25 @@ export default function Income() {
   }
   useEffect(load, [])
 
-  const income = useMemo(() => (docs || []).filter(isIncome), [docs])
+  // Money still expected from website projects: open payments, or the price of active projects with no payments set.
+  useEffect(() => {
+    supabase
+      .from('projects')
+      .select('id, price, status, project_payments(amount, paid_at)')
+      .eq('arm', 'websites')
+      .eq('status', 'active')
+      .then(({ data }) => {
+        let sum = 0
+        for (const p of data || []) {
+          const pays = p.project_payments || []
+          sum += pays.length ? pays.filter((x) => !x.paid_at).reduce((s, x) => s + Number(x.amount || 0), 0) : Number(p.price || 0)
+        }
+        setExpected(sum)
+      })
+  }, [])
+
+  const allIncome = useMemo(() => (docs || []).filter(isIncome), [docs])
+  const income = useMemo(() => (arm === 'all' ? allIncome : allIncome.filter((d) => d.arm === arm)), [allIncome, arm])
   const years = useMemo(() => [...new Set(income.map((d) => Number(d.document_date.slice(0, 4))))].sort((a, b) => b - a), [income])
 
   const view = useMemo(() => {
@@ -195,33 +216,57 @@ export default function Income() {
       })
       .filter((p) => p.n)
       .sort((a, b) => b.income - a.income)
-    const albums = total(inYear.filter((d) => d.order_id))
-    const other = total(inYear.filter((d) => !d.order_id))
+    const allInYear = allIncome.filter((d) => d.document_date.startsWith(String(year)))
+    const albums = total(allInYear.filter((d) => d.arm === 'albums'))
+    const websites = total(allInYear.filter((d) => d.arm === 'websites'))
+    const none = total(allInYear.filter((d) => !d.arm))
 
-    const unlinked = docs.filter((d) => !d.order_id && d.type !== CREDIT && d.match_method !== 'ignored' && d.document_date >= `${year - 1}-01-01`)
+    // Receipts with no arm yet, and album receipts not linked to an order.
+    const noArm = docs.filter((d) => !d.arm && d.type !== CREDIT && d.document_date >= `${year - 1}-01-01`)
+    const unlinked = docs.filter(
+      (d) => d.arm === 'albums' && !d.order_id && d.type !== CREDIT && d.match_method !== 'ignored' && d.document_date >= `${year - 1}-01-01`
+    )
+    // Website income by client.
+    const byClient = {}
+    for (const d of inYear.filter((x) => x.arm === 'websites')) {
+      const k = d.client_name || 'ללא שם'
+      byClient[k] = (byClient[k] || 0) + signed(d)
+    }
+    const webClients = Object.entries(byClient).sort((a, b) => b[1] - a[1])
 
     const v = {
       months, thisMonth, lastYearMonthSoFar, ytd, ytdLast, ytdDelta: pct(ytd, ytdLast),
       count: receipts.length, avg: receipts.length ? total(receipts) / receipts.length : 0,
-      products, split: { albums, other }, unlinked, cutoff, isCurrent,
+      products, split: { albums, websites, none }, unlinked, noArm, webClients, cutoff, isCurrent, arm,
     }
     v.tips = insights(income, year, v)
     return v
-  }, [docs, income, year])
+  }, [docs, income, allIncome, year, arm])
 
-  const ignore = async (doc) => {
-    const { error } = await supabase.from('morning_documents').update({ match_method: 'ignored' }).eq('id', doc.id)
+  const setDocArm = async (doc, value) => {
+    const { error } = await supabase.from('morning_documents').update({ arm: value, arm_manual: true }).eq('id', doc.id)
     if (error) return setError(error.message)
-    setDocs((list) => list.map((d) => (d.id === doc.id ? { ...d, match_method: 'ignored' } : d)))
+    setDocs((list) => list.map((d) => (d.id === doc.id ? { ...d, arm: value } : d)))
   }
 
   return (
     <CrmLayout>
       <h1>הכנסות</h1>
-      <p className="sub">כסף שנכנס בפועל לפי הקבלות במורנינג (כולל מע"מ, פחות זיכויים). מתעדכן כל שעה.</p>
+      <p className="sub">כל העסק: כסף שנכנס בפועל לפי הקבלות במורנינג (כולל מע"מ, פחות זיכויים). מתעדכן כל שעה.</p>
       {error && <p style={{ color: 'var(--color-danger)' }}>{error}</p>}
 
       <div className="toolbar">
+        {[['all', 'כל העסק'], ['albums', 'אלבומים'], ['websites', 'אתרים']].map(([k, label]) => (
+          <button
+            key={k}
+            className={`chip arm-chip ${arm === k ? 'on' : ''}`}
+            style={arm === k && ARMS[k] ? { background: ARMS[k].color, borderColor: ARMS[k].color, color: '#fff' } : undefined}
+            onClick={() => setArm(k)}
+          >
+            {label}
+          </button>
+        ))}
+        <span className="toolbar-sep" />
         {years.map((y) => (
           <button key={y} className={`chip ${year === y ? 'on' : ''}`} onClick={() => setYear(y)}>{y}</button>
         ))}
@@ -244,8 +289,10 @@ export default function Income() {
               <b>{money(view.ytd)}</b>
               <span>{view.isCurrent ? 'מתחילת השנה' : `כל ${year}`}{pctText(view.ytdDelta, `מול ${year - 1}`)}</span>
             </div>
-            <div className="kpi"><b>{view.count}</b><span>קבלות</span></div>
-            <div className="kpi"><b>{money(view.avg)}</b><span>קבלה ממוצעת</span></div>
+            <div className="kpi"><b>{view.count}</b><span>קבלות · ממוצע {money(view.avg)}</span></div>
+            {arm !== 'albums' && expected !== null && (
+              <div className="kpi"><b>{money(expected)}</b><span>צפוי להיכנס מפרויקטי אתרים פתוחים</span></div>
+            )}
           </div>
           {view.isCurrent && view.ytdLast > 0 && (
             <p className="muted" style={{ marginTop: -8 }}>ההשוואה ל-{year - 1} היא לאותה תקופה (עד {view.cutoff.split('-').reverse().join('.')}).</p>
@@ -286,63 +333,127 @@ export default function Income() {
 
           <div className="crm-grid">
             <div className="card">
-              <h3>מאיפה הכסף · {year}</h3>
-              <table>
-                <tbody>
-                  <tr><td>מקושר להזמנת אלבום</td><td>{money(view.split.albums)}</td><td className="muted">{Math.round((view.split.albums / ((view.split.albums + view.split.other) || 1)) * 100)}%</td></tr>
-                  <tr><td>לא משויך (אתרים / אחר)</td><td>{money(view.split.other)}</td><td className="muted">{Math.round((view.split.other / ((view.split.albums + view.split.other) || 1)) * 100)}%</td></tr>
-                </tbody>
-              </table>
-              <h3 style={{ marginTop: 20 }}>אלבומים לפי מוצר</h3>
-              <table>
-                <thead><tr><th>מוצר</th><th>הזמנות</th><th>נכנס</th><th>רווח נטו</th></tr></thead>
-                <tbody>
-                  {view.products.map((p) => (
-                    <tr key={p.key}>
-                      <td>
-                        {PRODUCTS[p.key]}
-                        <div style={{ height: 6, borderRadius: 3, background: THIS, width: `${(p.income / (view.products[0]?.income || 1)) * 100}%`, marginTop: 4 }} />
-                      </td>
-                      <td>{p.orders}</td>
-                      <td>{money(p.income)}</td>
-                      <td>{money(p.profit)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="muted" style={{ margin: '8px 0 0' }}>רווח נטו = מה שנשאר אחרי מע"מ, הדפסה ומשלוח (מתוך ההזמנות ב-CRM).</p>
+              {arm === 'all' && (
+                <>
+                  <h3>מאיפה הכסף · {year}</h3>
+                  {(() => {
+                    const { albums, websites, none } = view.split
+                    const all = albums + websites + none || 1
+                    return (
+                      <>
+                        <div className="balance-bar" style={{ height: 12 }}>
+                          <span style={{ width: `${(albums / all) * 100}%`, background: ARMS.albums.color }} />
+                          <span style={{ width: `${(websites / all) * 100}%`, background: ARMS.websites.color }} />
+                          <span style={{ width: `${(Math.max(0, none) / all) * 100}%`, background: '#c9c2b3' }} />
+                        </div>
+                        <table style={{ marginTop: 8 }}>
+                          <tbody>
+                            <tr><td><Swatch color={ARMS.albums.color} />אלבומים</td><td>{money(albums)}</td><td className="muted">{Math.round((albums / all) * 100)}%</td></tr>
+                            <tr><td><Swatch color={ARMS.websites.color} />אתרים ועיצוב</td><td>{money(websites)}</td><td className="muted">{Math.round((websites / all) * 100)}%</td></tr>
+                            {none !== 0 && <tr><td><Swatch color="#c9c2b3" />בלי תחום</td><td>{money(none)}</td><td className="muted">{Math.round((none / all) * 100)}%</td></tr>}
+                          </tbody>
+                        </table>
+                      </>
+                    )
+                  })()}
+                </>
+              )}
+              {arm !== 'websites' && (
+                <>
+                  <h3 style={{ marginTop: arm === 'all' ? 20 : 0 }}>אלבומים לפי מוצר</h3>
+                  <table>
+                    <thead><tr><th>מוצר</th><th>הזמנות</th><th>נכנס</th><th>רווח נטו</th></tr></thead>
+                    <tbody>
+                      {view.products.map((p) => (
+                        <tr key={p.key}>
+                          <td>
+                            {PRODUCTS[p.key]}
+                            <div style={{ height: 6, borderRadius: 3, background: ARMS.albums.color, width: `${(p.income / (view.products[0]?.income || 1)) * 100}%`, marginTop: 4 }} />
+                          </td>
+                          <td>{p.orders}</td>
+                          <td>{money(p.income)}</td>
+                          <td>{money(p.profit)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="muted" style={{ margin: '8px 0 0' }}>רווח נטו = מה שנשאר אחרי מע"מ, הדפסה ומשלוח (מתוך ההזמנות ב-CRM).</p>
+                </>
+              )}
+              {arm !== 'albums' && (
+                <>
+                  <h3 style={{ marginTop: arm === 'all' ? 20 : 0 }}>אתרים ועיצוב לפי לקוח · {year}</h3>
+                  {view.webClients.length === 0 && <p className="muted">עוד אין קבלות של אתרים השנה.</p>}
+                  <table>
+                    <tbody>
+                      {view.webClients.map(([name, sum]) => (
+                        <tr key={name}>
+                          <td>
+                            {name}
+                            <div style={{ height: 6, borderRadius: 3, background: ARMS.websites.color, width: `${(sum / (view.webClients[0]?.[1] || 1)) * 100}%`, marginTop: 4 }} />
+                          </td>
+                          <td>{money(sum)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
             </div>
 
             <div className="card accent-alert">
-              <h3>🧾 שולם ואין קבלה ({noReceipt.length})</h3>
-              <p className="muted" style={{ marginTop: 0 }}>הזמנות מ-60 הימים האחרונים בלי קבלה במורנינג.</p>
-              {noReceipt.length === 0 ? (
-                <p className="muted">הכל מסודר 🎉</p>
-              ) : (
-                noReceipt.map((o) => (
-                  <Link key={o.id} to={`/crm/clients/${o.client_id}`} className="list-row">
-                    <div><div className="name">{o.clients?.name}</div><div className="muted">{dateText(o.ordered_at)}{o.paid_via ? ` · ${o.paid_via}` : ''}</div></div>
-                    <div className="days">{money(o.price)}</div>
-                  </Link>
-                ))
+              {view.noArm.length > 0 && (
+                <>
+                  <h3>קבלות בלי תחום ({view.noArm.length})</h3>
+                  <p className="muted" style={{ marginTop: 0 }}>המערכת לא הצליחה לזהות לבד. לחיצה אחת משייכת.</p>
+                  {view.noArm.map((d) => (
+                    <div key={d.id} className="list-row">
+                      <div>
+                        <div className="name">{d.client_name || 'ללא שם'}</div>
+                        <div className="muted">{dateText(d.document_date)} · {money(d.amount)}{d.description ? ` · ${d.description}` : ''}</div>
+                      </div>
+                      <div className="btn-row" style={{ alignItems: 'center' }}>
+                        <button className="chip" onClick={() => setDocArm(d, 'albums')}>אלבומים</button>
+                        <button className="chip" onClick={() => setDocArm(d, 'websites')}>אתרים</button>
+                      </div>
+                    </div>
+                  ))}
+                </>
               )}
 
-              <h3 style={{ marginTop: 20 }}>קבלות שלא שויכו להזמנה ({view.unlinked.length})</h3>
-              <p className="muted" style={{ marginTop: 0 }}>מ-{year - 1} והלאה. אם זו קבלה של אתר או משהו שלא קשור לאלבומים, אפשר להסתיר אותה.</p>
-              {view.unlinked.slice(0, 30).map((d) => (
-                <div key={d.id} className="list-row">
-                  <div>
-                    <div className="name">{d.client_name || 'ללא שם'}</div>
-                    <div className="muted">{dateText(d.document_date)} · {TYPE_HE[d.type] || 'מסמך'} {d.number}{d.description ? ` · ${d.description}` : ''}</div>
-                  </div>
-                  <div className="btn-row" style={{ alignItems: 'center' }}>
-                    <span className="days">{money(d.amount)}</span>
-                    {d.url && <a className="chip" href={d.url} target="_blank" rel="noreferrer">PDF</a>}
-                    <button className="chip" onClick={() => ignore(d)}>לא אלבום</button>
-                  </div>
-                </div>
-              ))}
-              {view.unlinked.length > 30 && <p className="muted">ועוד {view.unlinked.length - 30}…</p>}
+              {arm !== 'websites' && (
+                <>
+                  <h3 style={{ marginTop: view.noArm.length ? 20 : 0 }}>🧾 אלבומים: שולם ואין קבלה ({noReceipt.length})</h3>
+                  <p className="muted" style={{ marginTop: 0 }}>הזמנות מ-60 הימים האחרונים בלי קבלה במורנינג.</p>
+                  {noReceipt.length === 0 ? (
+                    <p className="muted">הכל מסודר 🎉</p>
+                  ) : (
+                    noReceipt.map((o) => (
+                      <Link key={o.id} to={`/crm/clients/${o.client_id}`} className="list-row">
+                        <div><div className="name">{o.clients?.name}</div><div className="muted">{dateText(o.ordered_at)}{o.paid_via ? ` · ${o.paid_via}` : ''}</div></div>
+                        <div className="days">{money(o.price)}</div>
+                      </Link>
+                    ))
+                  )}
+
+                  <h3 style={{ marginTop: 20 }}>קבלות אלבומים שלא שויכו להזמנה ({view.unlinked.length})</h3>
+                  <p className="muted" style={{ marginTop: 0 }}>מ-{year - 1} והלאה. אם זו בעצם קבלה של אתר, לחיצה מעבירה אותה.</p>
+                  {view.unlinked.slice(0, 30).map((d) => (
+                    <div key={d.id} className="list-row">
+                      <div>
+                        <div className="name">{d.client_name || 'ללא שם'}</div>
+                        <div className="muted">{dateText(d.document_date)} · {TYPE_HE[d.type] || 'מסמך'} {d.number}{d.description ? ` · ${d.description}` : ''}</div>
+                      </div>
+                      <div className="btn-row" style={{ alignItems: 'center' }}>
+                        <span className="days">{money(d.amount)}</span>
+                        {d.url && <a className="chip" href={d.url} target="_blank" rel="noreferrer">PDF</a>}
+                        <button className="chip" onClick={() => setDocArm(d, 'websites')}>זה אתר</button>
+                      </div>
+                    </div>
+                  ))}
+                  {view.unlinked.length > 30 && <p className="muted">ועוד {view.unlinked.length - 30}…</p>}
+                </>
+              )}
             </div>
           </div>
         </>
