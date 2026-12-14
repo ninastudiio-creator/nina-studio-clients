@@ -199,7 +199,7 @@ export function TaskEditor({ task, onDone, onCancel }) {
         priority: f.priority,
         planned_for: f.planned_for || null,
         due_date: f.due_date || null,
-        notes: f.notes.trim() || null,
+        notes: f.notes.trim(),
       })
       .eq('id', task.id)
     setSaving(false)
