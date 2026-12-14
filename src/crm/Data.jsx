@@ -167,7 +167,7 @@ export default function Data() {
       .from('morning_documents')
       .select('document_date, amount, type')
       .eq('arm', 'websites')
-      .in('type', [320, 400, 330])
+      .in('type', [305, 320, 330])
       .then(({ data }) => setWebDocs((data || []).map((d) => ({ date: d.document_date, amount: d.type === 330 ? -Number(d.amount) : Number(d.amount) }))))
     supabase
       .from('projects')
@@ -294,7 +294,7 @@ export default function Data() {
     <CrmLayout>
       <h1>נתונים</h1>
       <p className="sub">
-        כל העסק. אלבומים: לפי ההזמנות (רווח נטו = אחרי מע"מ, הדפסה ומשלוח; 2024–2025 מהשיטס כמו שהם). אתרים: לפי הקבלות במורנינג (רווח = בלי מע"מ).
+        כל העסק. אלבומים: לפי ההזמנות (רווח נטו = אחרי מע"מ, הדפסה ומשלוח; 2024–2025 מהשיטס כמו שהם). אתרים: לפי החשבוניות במורנינג (רווח = בלי מע"מ).
       </p>
 
       <div className="toolbar">

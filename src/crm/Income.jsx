@@ -5,10 +5,10 @@ import CrmLayout from './CrmLayout'
 import { PRODUCTS, money, dateText } from './lib'
 import { ARMS } from './tasks'
 
-// Money that actually came in, from Morning receipts (synced hourly by the WhatsApp agent).
-// Counted: 320 tax invoice/receipt + 400 receipt, minus 330 credit notes.
-// 300/305 are invoices without payment, so they are left out to avoid double counting.
-const PAID = [320, 400]
+// Income as Morning counts it (synced hourly by the WhatsApp agent):
+// tax invoices 305 + tax invoice/receipts 320, minus 330 credit notes.
+// 400 receipts only record payment of a 305 (or cancel a 320), and 300 is a proforma, so both are left out.
+const PAID = [305, 320]
 const CREDIT = 330
 const TYPE_HE = { 300: 'חשבון עסקה', 305: 'חשבונית מס', 320: 'חשבונית מס/קבלה', 330: 'זיכוי', 400: 'קבלה' }
 
@@ -88,7 +88,7 @@ function YearChart({ months, year }) {
           }}
         >
           <b>{MONTHS_FULL[hover]}</b><br />
-          <Swatch color={THIS} /> {year}: {money(months[hover].now)} ({months[hover].n} קבלות)<br />
+          <Swatch color={THIS} /> {year}: {money(months[hover].now)} ({months[hover].n} חשבוניות)<br />
           <Swatch color={LAST} /> {year - 1}: {money(months[hover].last)}
         </div>
       ) : null}
@@ -252,7 +252,7 @@ export default function Income() {
   return (
     <CrmLayout>
       <h1>הכנסות</h1>
-      <p className="sub">כל העסק: כסף שנכנס בפועל לפי הקבלות במורנינג (כולל מע"מ, פחות זיכויים). מתעדכן כל שעה.</p>
+      <p className="sub">כל העסק: ההכנסות כמו שמורנינג סופר אותן (חשבוניות מס וחשבוניות מס/קבלה, כולל מע"מ, פחות זיכויים). מתעדכן כל שעה.</p>
       {error && <p style={{ color: 'var(--color-danger)' }}>{error}</p>}
 
       <div className="toolbar">
@@ -289,7 +289,7 @@ export default function Income() {
               <b>{money(view.ytd)}</b>
               <span>{view.isCurrent ? 'מתחילת השנה' : `כל ${year}`}{pctText(view.ytdDelta, `מול ${year - 1}`)}</span>
             </div>
-            <div className="kpi"><b>{view.count}</b><span>קבלות · ממוצע {money(view.avg)}</span></div>
+            <div className="kpi"><b>{view.count}</b><span>חשבוניות · ממוצע {money(view.avg)}</span></div>
             {arm !== 'albums' && expected !== null && (
               <div className="kpi"><b>{money(expected)}</b><span>צפוי להיכנס מפרויקטי אתרים פתוחים</span></div>
             )}
@@ -316,7 +316,7 @@ export default function Income() {
             </div>
             {showTable ? (
               <table>
-                <thead><tr><th>חודש</th><th>{year}</th><th>קבלות</th><th>{year - 1}</th><th>שינוי</th></tr></thead>
+                <thead><tr><th>חודש</th><th>{year}</th><th>חשבוניות</th><th>{year - 1}</th><th>שינוי</th></tr></thead>
                 <tbody>
                   {view.months.map((m, i) => (
                     <tr key={i}>
