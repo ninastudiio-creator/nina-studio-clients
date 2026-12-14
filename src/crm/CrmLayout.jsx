@@ -23,8 +23,7 @@ export default function CrmLayout({ children }) {
         <NavLink to="/home">השבוע שלי</NavLink>
         <NavLink to="/crm/income">הכנסות</NavLink>
         <NavLink to="/crm/data">נתונים</NavLink>
-        <div className="crm-nav-group albums">אלבומים</div>
-        <NavLink to="/crm" end>היום באלבומים</NavLink>
+        <NavLink to="/crm" end className="crm-nav-group albums">אלבומים</NavLink>
         <NavLink to="/crm/orders">
           הזמנות {counts.open > 0 && <span className="count">{counts.open}</span>}
         </NavLink>
@@ -33,8 +32,7 @@ export default function CrmLayout({ children }) {
         <NavLink to="/crm/review">
           לבדיקה {counts.review > 0 && <span className="count">{counts.review}</span>}
         </NavLink>
-        <div className="crm-nav-group websites">אתרים</div>
-        <NavLink to="/websites" end>דשבורד אתרים</NavLink>
+        <NavLink to="/websites" end className="crm-nav-group websites">אתרים</NavLink>
         <NavLink to="/websites/all">לקוחות ופרויקטים</NavLink>
         <div className="spacer" />
         <button onClick={() => supabase.auth.signOut()}>התנתקות</button>

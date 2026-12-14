@@ -1062,3 +1062,18 @@ a.pt-row:hover { background: #faf8f3; }
 .pt-progress i.current { background: #7f9be0; }
 .pill.neutral { background: var(--neutral-bg, #ebe7df); color: #57534a; }
 .toolbar-sep { width: 1px; align-self: stretch; background: var(--color-border); margin: 0 4px; }
+
+/* Arm headers are links to each arm's dashboard, a touch bigger than the pages under them */
+.crm-nav a.crm-nav-group {
+  justify-content: flex-start;
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  margin-top: 14px;
+  padding: 9px 12px;
+  opacity: 0.95;
+}
+@media (max-width: 760px) {
+  .crm-nav a.crm-nav-group { margin-top: 0; }
+}
+.crm-nav a.crm-nav-group::before { width: 10px; height: 10px; }
