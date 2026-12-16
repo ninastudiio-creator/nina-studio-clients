@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { partName, termsKey } from './PaymentCard'
 import { money, shortDate } from './lib'
 
 // Files on a client's website file. A price quote is read by the agent (Claude), and what it found
@@ -228,15 +229,23 @@ function QuoteReview({ file, client, project, payments, onDone }) {
     }
     if (Object.keys(fields).length) await supabase.from('projects').update(fields).eq('id', project.id)
     if (pick.payments) {
+      // The quote's split becomes the payment terms (50/50 …); it replaces the unpaid parts.
+      const base = Number(pick.price ? x.total_price : project.price) || Number(x.total_price) || 0
+      const pcts = x.payments.map((p) => (base > 0 && p.amount != null ? Math.round((p.amount / base) * 10000) / 100 : null))
+      const known = pcts.every((v) => v != null)
+      const key = known ? termsKey(pcts) : 'custom'
+      const n = x.payments.length
+      await supabase.from('project_payments').delete().eq('project_id', project.id).is('paid_at', null).not('percent', 'is', null)
       await supabase.from('project_payments').insert(
         x.payments.map((p, i) => ({
           project_id: project.id,
-          label: shortLabel(p.label),
-          when_text: p.when || null,
+          label: key === 'custom' ? shortLabel(p.label) : partName(i, n),
           amount: p.amount,
-          position: (payments?.length || 0) + i,
+          percent: pcts[i],
+          position: i,
         }))
       )
+      await supabase.from('projects').update({ payment_terms: key }).eq('id', project.id)
     }
     if (pick.contact) {
       await supabase

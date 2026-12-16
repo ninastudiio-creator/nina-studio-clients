@@ -1226,3 +1226,49 @@ a.pt-row:hover { background: #faf8f3; }
 .money-line .pill { white-space: nowrap; }
 .price-line input { flex: 1; width: auto; min-width: 0; }
 .quote-review select { font: inherit; font-size: 0.85rem; padding: 4px 6px; border: 1px solid var(--color-border); border-radius: 8px; background: #fff; max-width: 100%; }
+
+/* Payment card */
+.pc .pc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4em; }
+.pc .pc-head h3 { margin: 0; }
+.pc-terms { position: relative; }
+.pc-terms-btn { border: 1px solid var(--color-border); background: #fff; border-radius: 999px; padding: 3px 11px; font: inherit; font-size: 0.8rem; font-weight: 600; color: var(--color-navy); cursor: pointer; }
+.pc-terms-btn span { font-size: 0.65rem; opacity: 0.6; margin-inline-start: 2px; }
+.pc-terms-btn.empty { border-style: dashed; color: var(--color-text-muted); font-weight: 500; }
+.pc-terms-btn:hover { border-color: var(--color-navy); }
+.pc-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 20; background: #fff; border: 1px solid var(--color-border); border-radius: 12px; box-shadow: 0 8px 24px rgba(25, 38, 72, 0.12); padding: 6px; min-width: 190px; display: flex; flex-direction: column; }
+.pc-menu button { text-align: start; background: none; border: 0; border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 0.88rem; font-weight: 600; color: var(--color-navy); cursor: pointer; display: flex; flex-direction: column; }
+.pc-menu button small { font-weight: 400; font-size: 0.74rem; color: var(--color-text-muted); }
+.pc-menu button:hover { background: var(--color-bg); }
+.pc-menu button.on { background: var(--color-blue-light); }
+.pc-price { display: flex; align-items: baseline; gap: 2px; }
+.pc-shekel { font-size: 1.1rem; color: var(--color-text-muted); }
+.crm .pc .pc-price input { box-shadow: none; border: 0; border-bottom: 1px dashed transparent; background: none; font: inherit; font-size: 1.6rem; font-weight: 800; color: var(--color-navy); padding: 0; width: 100%; min-width: 0; border-radius: 0; -moz-appearance: textfield; }
+.crm .pc .pc-price input::-webkit-outer-spin-button, .pc-price input::-webkit-inner-spin-button, .pc-amount input::-webkit-inner-spin-button, .pc-amount input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.crm .pc .pc-price input:hover, .crm .pc .pc-price input:focus { border-bottom-color: var(--color-border); outline: none; }
+.crm .pc .pc-price input::placeholder { font-size: 1rem; font-weight: 500; }
+.pc-vat { display: flex; gap: 8px; align-items: center; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 0.9em; }
+.pc-vat button { background: none; border: 0; padding: 0; font: inherit; color: var(--color-blue); cursor: pointer; font-weight: 600; }
+.pc-vat button:hover { text-decoration: underline; }
+.pc-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border); }
+.pc-rows li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--color-border); font-size: 0.9rem; }
+.pc-check { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--color-border); background: #fff; color: #fff; font-size: 0.72rem; font-weight: 800; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.pc-check:hover { border-color: #3f8f5a; }
+.pc-rows li.paid .pc-check { background: #3f8f5a; border-color: #3f8f5a; }
+.pc-name { flex: 1; min-width: 0; font-weight: 600; color: var(--color-navy); }
+.pc-name small { font-weight: 400; color: var(--color-text-muted); }
+.pc-name .pc-when { display: block; font-size: 0.74rem; }
+.pc-rows li.paid .pc-name, .pc-rows li.paid .pc-amount { color: var(--color-text-muted); }
+.pc-amount { white-space: nowrap; font-weight: 600; text-align: end; }
+.pc-amount small { font-weight: 400; color: var(--color-text-muted); font-size: 0.76rem; }
+.crm .pc .pc-amount input { width: 80px; border: 1px solid var(--color-border); border-radius: 8px; padding: 3px 6px; font: inherit; text-align: end; }
+.pc-x { flex: none; width: 18px; background: none; border: 0; color: var(--color-text-muted); cursor: pointer; font-size: 0.75rem; padding: 0; opacity: 0; }
+.pc-rows li:hover .pc-x, .pc-addrow .pc-x { opacity: 0.7; }
+.pc-x:hover { opacity: 1; color: var(--color-danger); }
+.pc-note { font-size: 0.78rem; color: var(--color-danger); margin-top: 6px; }
+.pc-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.85rem; font-weight: 600; color: var(--color-navy); }
+.pc-foot small { font-weight: 400; color: var(--color-text-muted); }
+.pc-add { background: none; border: 0; padding: 0; font: inherit; font-size: 0.8rem; color: var(--color-text-muted); cursor: pointer; }
+.pc-add:hover { color: var(--color-blue); }
+.pc-addrow { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+.crm .pc .pc-addrow input { flex: 1; min-width: 0; border: 1px solid var(--color-border); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 0.85rem; }
+.pc-addrow input[type='number'] { flex: 0 0 72px; }

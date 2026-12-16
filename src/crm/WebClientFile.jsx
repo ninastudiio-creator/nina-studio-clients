@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
+import PaymentCard from './PaymentCard'
 import ProjectFiles from './ProjectFiles'
-import { daysSince, money, shortDate, whatsappHref } from './lib'
-import { NewTaskForm, TASK_FIELDS, TaskRow, formatMinutes, localDate, useProjectStages } from './tasks'
+import { daysSince, shortDate, whatsappHref } from './lib'
+import { NewTaskForm, TASK_FIELDS, TaskRow, formatMinutes, useProjectStages } from './tasks'
 
 const LINKS = [
   ['drive', 'תיקיית חומרים בדרייב'],
@@ -44,7 +45,7 @@ export default function WebClientFile() {
       supabase.from('clients').select('id, name, contact_name, phone, email, instagram, notes').eq('id', clientId).single(),
       supabase
         .from('projects')
-        .select('id, client_id, name, kind, stage, stage_since, status, price, price_vat, due_date, links, notes, created_at')
+        .select('id, client_id, name, kind, stage, stage_since, status, price, price_vat, payment_terms, due_date, links, notes, created_at')
         .eq('client_id', clientId)
         .eq('arm', 'websites')
         .order('created_at', { ascending: false }),
@@ -275,7 +276,7 @@ export default function WebClientFile() {
           </div>
 
           <aside className="file-side">
-            <MoneyCard key={`m-${project.id}-${fresh}`} project={project} payments={payments} onChange={reloadAll} />
+            <PaymentCard key={`m-${project.id}-${fresh}`} project={project} payments={payments} onChange={reloadAll} />
             <ProjectFiles
               client={client}
               project={project}
@@ -326,99 +327,6 @@ function NewProjectButton({ client, onDone }) {
     >
       לפתוח פרויקט חדש
     </button>
-  )
-}
-
-function MoneyCard({ project, payments, onChange }) {
-  const [label, setLabel] = useState('')
-  const [amount, setAmount] = useState('')
-  const [due, setDue] = useState('')
-  const [price, setPrice] = useState(project.price ?? '')
-  const savePrice = useDebouncedSave((v) =>
-    supabase.from('projects').update({ price: v === '' ? null : Number(v) }).eq('id', project.id)
-  )
-  const t = localDate()
-  const paid = payments.filter((p) => p.paid_at).reduce((s, p) => s + Number(p.amount || 0), 0)
-  // VAT: website prices are usually quoted before VAT (18%). What the client actually pays is shown next to it.
-  const vat = project.price_vat || 'excluded'
-  const withVat = (n) => (vat === 'excluded' ? Math.round(Number(n || 0) * 1.18) : Number(n || 0))
-  const VAT_LABEL = { excluded: '+ מע״מ', included: 'כולל מע״מ', none: 'בלי מע״מ' }
-  const nextVat = { excluded: 'included', included: 'none', none: 'excluded' }
-
-  useEffect(() => setPrice(project.price ?? ''), [project.id, project.price])
-
-  async function add(e) {
-    e.preventDefault()
-    if (!label.trim()) return
-    await supabase.from('project_payments').insert({
-      project_id: project.id,
-      label: label.trim(),
-      amount: amount === '' ? null : Number(amount),
-      due_date: due || null,
-      position: payments.length,
-    })
-    setLabel('')
-    setAmount('')
-    setDue('')
-    onChange()
-  }
-
-  async function togglePaid(p) {
-    await supabase.from('project_payments').update({ paid_at: p.paid_at ? null : t }).eq('id', p.id)
-    onChange()
-  }
-
-  return (
-    <section className="card">
-      <h3>כסף</h3>
-      <label className="money-line price-line">
-        <span>מחיר</span>
-        <input
-          type="number"
-          value={price}
-          onChange={(e) => {
-            setPrice(e.target.value)
-            savePrice(e.target.value)
-          }}
-          aria-label="מחיר הפרויקט"
-        />
-        <button
-          type="button"
-          className="chip vat-chip"
-          title="לחיצה משנה"
-          onClick={async () => {
-            await supabase.from('projects').update({ price_vat: nextVat[vat] }).eq('id', project.id)
-            onChange()
-          }}
-        >
-          {VAT_LABEL[vat]}
-        </button>
-      </label>
-      {vat === 'excluded' && Number(price) > 0 && (
-        <div className="muted small vat-total">{money(withVat(price))} כולל מע״מ</div>
-      )}
-      {payments.map((p) => (
-        <div key={p.id} className="money-line">
-          <span className="pay-name">
-            {p.label}
-            {p.due_date && !p.paid_at && <small className={p.due_date < t ? 'late-text' : 'muted'}> · עד {shortDate(p.due_date)}</small>}
-          </span>
-          <span className="pay-amount">{money(p.amount)}</span>
-          <button className={`pill ${p.paid_at ? 'done' : p.due_date && p.due_date <= t ? 'flag' : 'neutral'}`} onClick={() => togglePaid(p)}>
-            {p.paid_at ? 'שולם' : 'לסמן ששולם'}
-          </button>
-        </div>
-      ))}
-      {payments.length > 0 && (
-        <div className="muted small">שולם עד עכשיו: {money(paid)}</div>
-      )}
-      <form className="pay-form" onSubmit={add}>
-        <input type="text" placeholder="תשלום (למשל: מקדמה)" value={label} onChange={(e) => setLabel(e.target.value)} aria-label="שם התשלום" />
-        <input type="number" placeholder="סכום" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="סכום" />
-        <input type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="מועד" />
-        <button className="btn btn-secondary btn-sm" disabled={!label.trim()}>הוספה</button>
-      </form>
-    </section>
   )
 }
 
