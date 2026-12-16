@@ -1063,18 +1063,10 @@ function AllTasks({ open, derived, ctx, onChange }) {
 
 /* ---------- A task tile: drag it, or tap to move ---------- */
 
-const TIME_CHOICES = [
-  [15, '15 דק׳'],
-  [30, '30 דק׳'],
-  [60, 'שעה'],
-  [120, '2 שעות'],
-  [240, 'חצי יום+'],
-]
 
 function Tile({ task, weekDays, onChange, showWhen, ghostDay }) {
   const [menu, setMenu] = useState(false)
   const [opened, setOpened] = useState(false)
-  const [askTime, setAskTime] = useState(false)
   const ghost = !!ghostDay
   const t = localDate()
   const isDone = task.status === 'done'
@@ -1092,14 +1084,7 @@ function Tile({ task, weekDays, onChange, showWhen, ghostDay }) {
     onChange()
   }
 
-  async function finish() {
-    await updateTask(task.id, { status: 'done' })
-    if (!task.timer_started_at && !task.minutes_spent) setAskTime(true)
-    else {
-      setMenu(false)
-      onChange()
-    }
-  }
+
 
   return (
     <div
@@ -1140,7 +1125,7 @@ function Tile({ task, weekDays, onChange, showWhen, ghostDay }) {
         </span>
       </button>
       {opened && <TaskModal task={task} onClose={() => setOpened(false)} onChange={onChange} />}
-      {menu && !askTime && (
+      {menu && (
         <div className="tile-menu">
           {weekDays.map((d) => (
             <button
@@ -1158,28 +1143,15 @@ function Tile({ task, weekDays, onChange, showWhen, ghostDay }) {
             </button>
           )}
           {task.planned_for && <button className="chip" onClick={() => set({ planned_for: null, in_focus: false })}>בלי יום</button>}
-          {!task.virtual && <button className="chip" onClick={finish}>✓ בוצע</button>}
+          {task.virtual && task.insert?.order_id && (
+            <button className="chip" onClick={() => set({ status: 'done' })}>
+              ✓ בוצע{['awaiting_shipping', 'shipping'].includes(task.insert.stage) ? ' · נשלח, לסגור את ההזמנה' : ' · ההזמנה עוברת לשלב הבא'}
+            </button>
+          )}
           {link && <Link className="chip" to={link}>לתיק ←</Link>}
         </div>
       )}
-      {askTime && (
-        <div className="tile-menu">
-          <span className="small">כמה זה לקח?</span>
-          {TIME_CHOICES.map(([m, label]) => (
-            <button
-              key={m}
-              className="chip"
-              onClick={async () => {
-                await updateTask(task.id, { minutes_spent: m })
-                onChange()
-              }}
-            >
-              {label}
-            </button>
-          ))}
-          <button className="link-btn small" onClick={onChange}>דלגי</button>
-        </div>
-      )}
+
     </div>
   )
 }

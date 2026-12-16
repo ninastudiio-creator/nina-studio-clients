@@ -458,6 +458,13 @@ export function TaskModal({ task, startMode = 'view', onClose, onChange }) {
               </div>
             )}
 
+            {!done && task.order_id && task.stage && (
+              <p className="muted small" style={{ margin: '14px 0 0' }}>
+                {['awaiting_shipping', 'shipping'].includes(task.stage)
+                  ? 'סימון "בוצע" אומר שהמשלוח יצא, וסוגר את ההזמנה.'
+                  : 'סימון "בוצע" מעביר את ההזמנה לשלב הבא.'}
+              </p>
+            )}
             <div className="tm-actions">
               {!done ? (
                 <button type="button" className="btn btn-primary" disabled={busy} onClick={finish}>
