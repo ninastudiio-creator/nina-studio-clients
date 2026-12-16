@@ -371,8 +371,8 @@ function MoneyCard({ project, payments, onChange }) {
   return (
     <section className="card">
       <h3>כסף</h3>
-      <label className="money-line">
-        <span>מחיר הפרויקט</span>
+      <label className="money-line price-line">
+        <span>מחיר</span>
         <input
           type="number"
           value={price}
@@ -395,30 +395,22 @@ function MoneyCard({ project, payments, onChange }) {
         </button>
       </label>
       {vat === 'excluded' && Number(price) > 0 && (
-        <div className="muted small vat-total">סה״כ עם מע״מ: {money(withVat(price))}</div>
+        <div className="muted small vat-total">{money(withVat(price))} כולל מע״מ</div>
       )}
       {payments.map((p) => (
         <div key={p.id} className="money-line">
           <span className="pay-name">
-            <b>{p.label}</b>
-            {p.when_text && <small className="muted">{p.when_text}</small>}
-            {p.due_date && !p.paid_at && <small className={p.due_date < t ? 'late-text' : 'muted'}>עד {shortDate(p.due_date)}</small>}
-            {p.paid_at && <small className="muted">שולם {shortDate(p.paid_at)}{p.morning_doc_id ? ' · לפי מורנינג' : ''}</small>}
+            {p.label}
+            {p.due_date && !p.paid_at && <small className={p.due_date < t ? 'late-text' : 'muted'}> · עד {shortDate(p.due_date)}</small>}
           </span>
-          <span className="pay-amount">
-            {money(p.amount)}
-            {vat === 'excluded' && p.amount ? <small className="muted">{money(withVat(p.amount))} עם מע״מ</small> : null}
-          </span>
+          <span className="pay-amount">{money(p.amount)}</span>
           <button className={`pill ${p.paid_at ? 'done' : p.due_date && p.due_date <= t ? 'flag' : 'neutral'}`} onClick={() => togglePaid(p)}>
             {p.paid_at ? 'שולם' : 'לסמן ששולם'}
           </button>
         </div>
       ))}
       {payments.length > 0 && (
-        <div className="muted">
-          שולם עד עכשיו: {money(paid)}
-          {vat === 'excluded' && paid > 0 ? ` (${money(withVat(paid))} עם מע״מ)` : ''}
-        </div>
+        <div className="muted small">שולם עד עכשיו: {money(paid)}</div>
       )}
       <form className="pay-form" onSubmit={add}>
         <input type="text" placeholder="תשלום (למשל: מקדמה)" value={label} onChange={(e) => setLabel(e.target.value)} aria-label="שם התשלום" />
