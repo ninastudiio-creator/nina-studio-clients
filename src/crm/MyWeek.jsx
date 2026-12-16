@@ -11,9 +11,10 @@ import {
   TASK_FIELDS,
   TYPES,
   TaskRow,
-  TaskEditor,
+  TaskModal,
   TaskTag,
   addDays,
+  dayName,
   formatMinutes,
   localDate,
   useProjectStages,
@@ -56,12 +57,13 @@ export default function MyWeek() {
   const [goal, setGoal] = useState({ websites: 3, albums: 2 })
   const [leads, setLeads] = useState([])
   const [payments, setPayments] = useState([])
+  const [finished, setFinished] = useState([])
   const projectStages = useProjectStages()
   const albumStages = useStages()
 
   const load = useCallback(async () => {
     const from = weekStart < thisSunday ? weekStart : thisSunday
-    const [o, d, p, ord, g, l, pay] = await Promise.all([
+    const [o, d, p, ord, g, l, pay, fin] = await Promise.all([
       supabase.from('tasks').select(TASK_FIELDS).eq('status', 'open').order('position').order('created_at'),
       supabase.from('tasks').select(TASK_FIELDS).eq('status', 'done').gte('done_at', `${from}T00:00:00`),
       supabase
@@ -82,7 +84,15 @@ export default function MyWeek() {
         .select('id, project_id, label, amount, due_date, paid_at, projects(name, client_id, status, clients(name))')
         .is('paid_at', null)
         .lte('due_date', localDate()),
+      // Work already ticked off, so an order/lead/payment still waiting does not come back as a new task.
+      supabase
+        .from('tasks')
+        .select('order_id, lead_id, payment_id, stage, done_at')
+        .eq('status', 'done')
+        .gte('done_at', `${addDays(localDate(), -90)}T00:00:00`)
+        .or('order_id.not.is.null,lead_id.not.is.null,payment_id.not.is.null'),
     ])
+    setFinished(fin.data || [])
     setLeads(l.data || [])
     setPayments((pay.data || []).filter((x) => x.projects?.status !== 'dropped'))
     setOpen(o.data || [])
@@ -103,7 +113,7 @@ export default function MyWeek() {
   const behind = marketingBehind(done, goal, thisSunday)
   const derived = loading
     ? []
-    : buildDerived({ open, orders, albumStages, leads, payments, projects, projectStages })
+    : buildDerived({ open, finished, orders, albumStages, leads, payments, projects, projectStages })
 
   return (
     <CrmLayout>
@@ -112,7 +122,7 @@ export default function MyWeek() {
         יום {FULL_DAYS[now.getDay()]}, {now.toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}
       </p>
 
-      <QuickAdd projects={projects} onAdded={load} />
+      <QuickAdd projects={projects} orders={orders} leads={leads} onAdded={load} />
 
       {loading ? (
         <p>טוען...</p>
@@ -146,26 +156,52 @@ export default function MyWeek() {
 
 /* ---------- Quick add: one sentence ---------- */
 
-function QuickAdd({ projects, onAdded }) {
+// What a new task can be linked to: website projects, album clients with an open order, open leads.
+function linkTargets(projects, orders, leads) {
+  const seen = new Set()
+  const albumClients = orders.filter((o) => o.client_id && !seen.has(o.client_id) && seen.add(o.client_id))
+  return [
+    ...projects.map((p) => ({
+      label: p.clients?.name || p.name,
+      names: [p.name, p.clients?.name],
+      arm: p.arm || 'websites',
+      fields: { project_id: p.id, client_id: p.client_id, stage: p.stage },
+    })),
+    ...albumClients.map((o) => ({
+      label: o.clients?.name,
+      names: [o.clients?.name],
+      arm: 'albums',
+      fields: { client_id: o.client_id, order_id: o.id },
+    })),
+    ...leads.map((l) => ({ label: `ליד: ${l.name}`, names: [l.name], arm: 'albums', fields: { lead_id: l.id, client_id: l.client_id } })),
+  ]
+}
+
+function QuickAdd({ projects, orders, leads, onAdded }) {
   const [text, setText] = useState('')
   const [over, setOver] = useState({})
   const [saving, setSaving] = useState(false)
-  const parsed = text.trim() ? { ...parseTask(text, projects), ...over } : null
+  const parsed = text.trim() ? { ...parseTask(text, linkTargets(projects, orders, leads)), ...over } : null
 
   async function submit(e) {
     e.preventDefault()
-    if (!parsed?.title) return
+    if (!parsed?.title?.trim()) return
     setSaving(true)
-    const p = parsed.project
+    const f = parsed.target?.fields || {}
     const { error } = await supabase.from('tasks').insert({
-      title: parsed.title,
+      title: parsed.title.trim(),
       arm: parsed.arm,
       type: parsed.type,
       priority: parsed.priority,
       planned_for: parsed.planned_for,
-      project_id: p?.id || null,
-      client_id: p?.client_id || null,
-      stage: p?.stage || null,
+      day_part: parsed.planned_for ? parsed.day_part || (parsed.planned_for === localDate() && new Date().getHours() >= 13 ? 'pm' : 'am') : null,
+      due_date: parsed.due_date,
+      notes: parsed.notes || '',
+      project_id: f.project_id || null,
+      client_id: f.client_id || null,
+      order_id: f.order_id || null,
+      lead_id: f.lead_id || null,
+      stage: f.stage || null,
     })
     setSaving(false)
     if (error) return alert('השמירה נכשלה')
@@ -192,7 +228,7 @@ function QuickAdd({ projects, onAdded }) {
             setText(e.target.value)
             if (!e.target.value) setOver({})
           }}
-          placeholder="משימה חדשה, במשפט אחד. למשל: ריל לאלבומים ביום רביעי"
+          placeholder="משימה חדשה, במשפט אחד. למשל: מחר בבוקר לענות למייל של סארו, או: ריל ביום רביעי קשור לאלבומים"
           aria-label="משימה חדשה במשפט אחד"
         />
         <button className="btn btn-primary" disabled={saving || !parsed?.title}>
@@ -201,7 +237,10 @@ function QuickAdd({ projects, onAdded }) {
       </form>
       {parsed && (
         <div className="qa-preview">
-          <span className="muted">הבנתי:</span>
+          <label className="qa-title">
+            <span className="muted">שם המשימה:</span>
+            <input type="text" value={parsed.title} onChange={(e) => setOver({ ...over, title: e.target.value })} aria-label="שם המשימה" />
+          </label>
           <button type="button" className="qa-tag" onClick={() => setOver({ ...over, arm: cycle(ARM_KEYS, parsed.arm) })} title="לשנות תחום">
             <TaskTag arm={parsed.arm} type={parsed.type} />
           </button>
@@ -225,7 +264,18 @@ function QuickAdd({ projects, onAdded }) {
           >
             {PRIORITIES[parsed.priority]}
           </button>
-          {parsed.project && <span className="chip on">{parsed.project.clients?.name || parsed.project.name}</span>}
+          {parsed.day_part && parsed.planned_for && <span className="chip">{parsed.day_part === 'pm' ? 'אחה״צ' : 'בוקר'}</span>}
+          {parsed.due_date && (
+            <button type="button" className="chip" onClick={() => setOver({ ...over, due_date: null })} title="להוריד את המועד">
+              עד {shortDate(parsed.due_date)} ✕
+            </button>
+          )}
+          {parsed.target && (
+            <button type="button" className="chip on" onClick={() => setOver({ ...over, target: null })} title="לבטל את הקישור">
+              🔗 {parsed.target.label} ✕
+            </button>
+          )}
+          {parsed.notes && <span className="muted small">{parsed.notes}</span>}
           <span className="muted small">· לחיצה על תגית משנה אותה</span>
         </div>
       )}
@@ -239,7 +289,7 @@ const LEAD_LATE = { new: 1, talking: 5, offer_sent: 4 }
 
 // Everything where the ball is with Hagar but no task exists yet. Shown like tasks;
 // the first time she plans one, it becomes a real task (and closes itself when the source moves on).
-function buildDerived({ open, orders, albumStages, leads, payments, projects, projectStages }) {
+function buildDerived({ open, finished = [], orders, albumStages, leads, payments, projects, projectStages }) {
   const t = localDate()
   const has = (key) => new Set(open.map((x) => x[key]).filter(Boolean))
   const withOrder = has('order_id')
@@ -251,6 +301,8 @@ function buildDerived({ open, orders, albumStages, leads, payments, projects, pr
   for (const o of orders) {
     const stage = stageOf(albumStages, o.stage)
     if (o.flag === 'hold' || stage?.owner !== 'me' || withOrder.has(o.id)) continue
+    // Already done for this stage: waits for the order to move on, not suggested again.
+    if (finished.some((x) => x.order_id === o.id && (x.stage === o.stage || (!x.stage && x.done_at >= o.stage_since)))) continue
     items.push({
       id: `o:${o.id}`,
       title: `${o.clients?.name || 'הזמנה'} — ${stage?.label || o.stage}`,
@@ -269,6 +321,7 @@ function buildDerived({ open, orders, albumStages, leads, payments, projects, pr
     const since = l.last_contact_at || l.stage_since
     const days = daysSince(since)
     if (!(l.stage in LEAD_LATE) || days <= LEAD_LATE[l.stage] || withLead.has(l.id)) continue
+    if (finished.some((x) => x.lead_id === l.id && x.done_at >= addDays(localDate(), -LEAD_LATE[l.stage]))) continue
     items.push({
       id: `l:${l.id}`,
       title: `לחזור ל${l.name || 'ליד'}`,
@@ -285,6 +338,8 @@ function buildDerived({ open, orders, albumStages, leads, payments, projects, pr
 
   for (const p of payments) {
     if (p.paid_at || !p.due_date || p.due_date > t || withPayment.has(p.id)) continue
+    // Asked for it already: wait a week before asking again.
+    if (finished.some((x) => x.payment_id === p.id && x.done_at >= addDays(t, -7))) continue
     const client = p.projects?.clients?.name || p.projects?.name
     items.push({
       id: `p:${p.id}`,
@@ -821,6 +876,8 @@ function WeekBoard({ weekStart, setWeekStart, thisSunday, open, done, ctx, behin
         {days.map((day) => {
           const tasks = all.filter((x) => x.planned_for === day)
           const doneN = tasks.filter((x) => x.status === 'done').length
+          // Tasks worked on this day that went on to another day (or finished later): a faded trace.
+          const ghosts = all.filter((x) => (x.worked_days || []).includes(day) && x.planned_for !== day)
           const mins = tasks.reduce((s, x) => s + (x.minutes_spent || 0), 0)
           return (
             <div key={day} className={`week-day ${day === t ? 'today' : ''} ${day < t ? 'past' : ''}`}>
@@ -886,6 +943,14 @@ function WeekBoard({ weekStart, setWeekStart, thisSunday, open, done, ctx, behin
                   </div>
                 )
               })}
+              {ghosts.length > 0 && (
+                <div className="day-part worked-part">
+                  <span className="day-part-label">עבדתי גם על</span>
+                  {ghosts.map((x) => (
+                    <Tile key={x.id} task={x} weekDays={workDays} onChange={onChange} ghostDay={day} />
+                  ))}
+                </div>
+              )}
             </div>
           )
         })}
@@ -1006,10 +1071,11 @@ const TIME_CHOICES = [
   [240, 'חצי יום+'],
 ]
 
-function Tile({ task, weekDays, onChange, showWhen }) {
+function Tile({ task, weekDays, onChange, showWhen, ghostDay }) {
   const [menu, setMenu] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const [opened, setOpened] = useState(false)
   const [askTime, setAskTime] = useState(false)
+  const ghost = !!ghostDay
   const t = localDate()
   const isDone = task.status === 'done'
   const link =
@@ -1037,8 +1103,8 @@ function Tile({ task, weekDays, onChange, showWhen }) {
 
   return (
     <div
-      className={`tile ${isDone ? 'done' : ''} ${task.virtual ? 'derived' : ''} ${task.planned_for && task.planned_for < t && !isDone ? 'late' : ''}`}
-      draggable={!isDone && !editing}
+      className={`tile ${isDone ? 'done' : ''} ${ghost ? 'ghost' : ''} ${task.virtual ? 'derived' : ''} ${!ghost && task.planned_for && task.planned_for < t && !isDone ? 'late' : ''}`}
+      draggable={!isDone && !ghost && !opened}
       onDragStart={(e) => {
         dragging = task
         e.dataTransfer.effectAllowed = 'move'
@@ -1046,8 +1112,9 @@ function Tile({ task, weekDays, onChange, showWhen }) {
       }}
       onDragEnd={() => setTimeout(() => (dragging = null), 0)}
     >
-      <button type="button" className="tile-main" onClick={() => (isDone ? !task.virtual && setEditing((v) => !v) : setMenu((v) => !v))}>
+      <button type="button" className="tile-main" onClick={() => (task.virtual ? setMenu((v) => !v) : setOpened(true))}>
         <span className="tile-title">
+          {task.timer_started_at && <span className="tile-timer" title="הטיימר רץ">⏱ </span>}
           {task.title}
         </span>
         <span className="tile-meta">
@@ -1061,9 +1128,18 @@ function Tile({ task, weekDays, onChange, showWhen }) {
           )}
           {task.virtual && <span className={`small ${task.late ? 'late-text' : 'muted'}`}>{task.note}</span>}
           {task.projects?.name && <span className="muted small">{task.projects.name}</span>}
-          {task.postponed >= 2 && <span className="postponed">נדחה {task.postponed} פעמים</span>}
+          {ghost && (
+            <span className="muted small">
+              {isDone ? '✓ הסתיים' : task.planned_for ? `↻ ממשיך ב${task.planned_for === t ? 'היום' : `יום ${dayName(task.planned_for)}`}` : '↻ עוד לא הסתיים'}
+            </span>
+          )}
+          {!ghost && task.postponed >= 2 && <span className="postponed">נדחה {task.postponed} פעמים</span>}
+          {!ghost && (task.worked_days || []).length > 0 && !isDone && (
+            <span className="muted small">↻ יום {(task.worked_days || []).length + 1}</span>
+          )}
         </span>
       </button>
+      {opened && <TaskModal task={task} onClose={() => setOpened(false)} onChange={onChange} />}
       {menu && !askTime && (
         <div className="tile-menu">
           {weekDays.map((d) => (
@@ -1084,28 +1160,7 @@ function Tile({ task, weekDays, onChange, showWhen }) {
           {task.planned_for && <button className="chip" onClick={() => set({ planned_for: null, in_focus: false })}>בלי יום</button>}
           {!task.virtual && <button className="chip" onClick={finish}>✓ בוצע</button>}
           {link && <Link className="chip" to={link}>לתיק ←</Link>}
-          {!task.virtual && (
-            <button
-              className="chip"
-              onClick={() => {
-                setMenu(false)
-                setEditing(true)
-              }}
-            >
-              ✎ עריכה
-            </button>
-          )}
         </div>
-      )}
-      {editing && (
-        <TaskEditor
-          task={task}
-          onCancel={() => setEditing(false)}
-          onDone={() => {
-            setEditing(false)
-            onChange()
-          }}
-        />
       )}
       {askTime && (
         <div className="tile-menu">
