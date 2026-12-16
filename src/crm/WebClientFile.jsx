@@ -44,7 +44,7 @@ export default function WebClientFile() {
       supabase.from('clients').select('id, name, contact_name, phone, email, instagram, notes').eq('id', clientId).single(),
       supabase
         .from('projects')
-        .select('id, client_id, name, kind, stage, stage_since, status, price, links, notes, created_at')
+        .select('id, client_id, name, kind, stage, stage_since, status, price, price_vat, due_date, links, notes, created_at')
         .eq('client_id', clientId)
         .eq('arm', 'websites')
         .order('created_at', { ascending: false }),
@@ -339,6 +339,11 @@ function MoneyCard({ project, payments, onChange }) {
   )
   const t = localDate()
   const paid = payments.filter((p) => p.paid_at).reduce((s, p) => s + Number(p.amount || 0), 0)
+  // VAT: website prices are usually quoted before VAT (18%). What the client actually pays is shown next to it.
+  const vat = project.price_vat || 'excluded'
+  const withVat = (n) => (vat === 'excluded' ? Math.round(Number(n || 0) * 1.18) : Number(n || 0))
+  const VAT_LABEL = { excluded: '+ מע״מ', included: 'כולל מע״מ', none: 'בלי מע״מ' }
+  const nextVat = { excluded: 'included', included: 'none', none: 'excluded' }
 
   useEffect(() => setPrice(project.price ?? ''), [project.id, project.price])
 
@@ -377,20 +382,44 @@ function MoneyCard({ project, payments, onChange }) {
           }}
           aria-label="מחיר הפרויקט"
         />
+        <button
+          type="button"
+          className="chip vat-chip"
+          title="לחיצה משנה"
+          onClick={async () => {
+            await supabase.from('projects').update({ price_vat: nextVat[vat] }).eq('id', project.id)
+            onChange()
+          }}
+        >
+          {VAT_LABEL[vat]}
+        </button>
       </label>
+      {vat === 'excluded' && Number(price) > 0 && (
+        <div className="muted small vat-total">סה״כ עם מע״מ: {money(withVat(price))}</div>
+      )}
       {payments.map((p) => (
         <div key={p.id} className="money-line">
-          <span>
-            {p.label}
-            {p.due_date && !p.paid_at && <small className={p.due_date < t ? 'late-text' : 'muted'}> · עד {shortDate(p.due_date)}</small>}
+          <span className="pay-name">
+            <b>{p.label}</b>
+            {p.when_text && <small className="muted">{p.when_text}</small>}
+            {p.due_date && !p.paid_at && <small className={p.due_date < t ? 'late-text' : 'muted'}>עד {shortDate(p.due_date)}</small>}
+            {p.paid_at && <small className="muted">שולם {shortDate(p.paid_at)}{p.morning_doc_id ? ' · לפי מורנינג' : ''}</small>}
           </span>
-          <span>{money(p.amount)}</span>
+          <span className="pay-amount">
+            {money(p.amount)}
+            {vat === 'excluded' && p.amount ? <small className="muted">{money(withVat(p.amount))} עם מע״מ</small> : null}
+          </span>
           <button className={`pill ${p.paid_at ? 'done' : p.due_date && p.due_date <= t ? 'flag' : 'neutral'}`} onClick={() => togglePaid(p)}>
             {p.paid_at ? 'שולם' : 'לסמן ששולם'}
           </button>
         </div>
       ))}
-      {payments.length > 0 && <div className="muted">שולם עד עכשיו: {money(paid)}</div>}
+      {payments.length > 0 && (
+        <div className="muted">
+          שולם עד עכשיו: {money(paid)}
+          {vat === 'excluded' && paid > 0 ? ` (${money(withVat(paid))} עם מע״מ)` : ''}
+        </div>
+      )}
       <form className="pay-form" onSubmit={add}>
         <input type="text" placeholder="תשלום (למשל: מקדמה)" value={label} onChange={(e) => setLabel(e.target.value)} aria-label="שם התשלום" />
         <input type="number" placeholder="סכום" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="סכום" />

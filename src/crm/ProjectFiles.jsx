@@ -7,14 +7,18 @@ import { money, shortDate } from './lib'
 
 const KINDS = {
   quote: 'הצעת מחיר',
+  invoice: 'חשבונית / קבלה',
   contract: 'חוזה',
   brief: 'אפיון / בריף',
   design: 'עיצוב',
   other: 'אחר',
 }
 
+// Morning names its PDFs "<number> <client>.pdf", so a name that starts with a number is an invoice/receipt.
 const guessKind = (name) =>
-  /הצע|quote|proposal|price|מחיר/i.test(name)
+  /חשבונית|קבלה|invoice|receipt/i.test(name) || /^\d{4,}\s/.test(name)
+    ? 'invoice'
+    : /הצע|quote|proposal|price|מחיר/i.test(name)
     ? 'quote'
     : /חוזה|הסכם|contract|agreement/i.test(name)
       ? 'contract'
@@ -23,6 +27,11 @@ const guessKind = (name) =>
         : /עיצוב|design|figma|סקיצ/i.test(name)
           ? 'design'
           : 'other'
+
+// "מקדמה - עם החתימה על ההצעה" → "מקדמה" (the timing is kept apart, in small print).
+const shortLabel = (l = '') => l.split(/\s[-–—]\s/)[0].trim() || l
+
+const READ_KINDS = ['quote', 'invoice']
 
 const readable = (mime) => /pdf|image\/(png|jpeg|webp|gif)/.test(mime || '')
 
@@ -78,7 +87,7 @@ export default function ProjectFiles({ client, project, payments, onApplied }) {
         size: file.size,
         mime: file.type,
         kind,
-        parse_status: kind === 'quote' && readable(file.type) ? 'pending' : 'none',
+        parse_status: READ_KINDS.includes(kind) && readable(file.type) ? 'pending' : 'none',
       })
     }
     setBusy(false)
@@ -93,7 +102,12 @@ export default function ProjectFiles({ client, project, payments, onApplied }) {
 
   async function setKind(f, kind) {
     const fields = { kind }
-    if (kind === 'quote' && readable(f.mime) && f.parse_status === 'none') fields.parse_status = 'pending'
+    // Changing to a kind that is read (quote/invoice) reads the file again with the right questions.
+    if (READ_KINDS.includes(kind) && readable(f.mime) && kind !== f.kind) {
+      fields.parse_status = 'pending'
+      fields.extracted = null
+      fields.applied_at = null
+    }
     await supabase.from('project_files').update(fields).eq('id', f.id)
     load()
   }
@@ -160,11 +174,14 @@ export default function ProjectFiles({ client, project, payments, onApplied }) {
           <div className="muted small">
             {shortDate(f.created_at)}
             {f.size ? ` · ${sizeText(f.size)}` : ''}
-            {f.parse_status === 'pending' && ' · ⏳ קוראת את ההצעה… (עד דקה)'}
+            {f.parse_status === 'pending' && ` · ⏳ קוראת את ${f.kind === 'invoice' ? 'החשבונית' : 'ההצעה'}… (עד דקה)`}
             {f.parse_status === 'error' && <span className="late-text"> · לא הצלחתי לקרוא: {f.parse_error}</span>}
             {f.applied_at && f.parse_status === 'done' && ` · ✓ טופל ${shortDate(f.applied_at)}`}
           </div>
-          {f.parse_status === 'done' && f.extracted && !f.applied_at && (
+          {f.kind === 'invoice' && f.parse_status === 'done' && f.extracted && (
+            <InvoiceResult file={f} project={project} payments={payments} onDone={() => { load(); onApplied?.() }} />
+          )}
+          {f.kind === 'quote' && f.parse_status === 'done' && f.extracted && !f.applied_at && (
             <QuoteReview file={f} client={client} project={project} payments={payments} onDone={() => { load(); onApplied?.() }} />
           )}
         </div>
@@ -195,7 +212,10 @@ function QuoteReview({ file, client, project, payments, onDone }) {
   async function apply() {
     setSaving(true)
     const fields = {}
-    if (pick.price) fields.price = x.total_price
+    if (pick.price) {
+      fields.price = x.total_price
+      if (x.vat === 'included' || x.vat === 'excluded') fields.price_vat = x.vat
+    }
     if (pick.due) fields.due_date = x.due_date
     if (pick.scope) {
       const lines = [
@@ -211,7 +231,8 @@ function QuoteReview({ file, client, project, payments, onDone }) {
       await supabase.from('project_payments').insert(
         x.payments.map((p, i) => ({
           project_id: project.id,
-          label: p.when ? `${p.label} · ${p.when}` : p.label,
+          label: shortLabel(p.label),
+          when_text: p.when || null,
           amount: p.amount,
           position: (payments?.length || 0) + i,
         }))
@@ -287,6 +308,91 @@ function QuoteReview({ file, client, project, payments, onDone }) {
           לא צריך
         </button>
       </div>
+    </div>
+  )
+}
+
+// An invoice/receipt that was read: if Morning has it, it is already linked and the payment marked paid.
+// Otherwise, one click marks the right payment as paid (or adds it as a paid payment).
+function InvoiceResult({ file, project, payments, onDone }) {
+  const x = file.extracted
+  const [docId, setDocId] = useState(undefined)
+  const [saving, setSaving] = useState(false)
+  const num = String(x.number || '').replace(/\D/g, '')
+  const paidBy = docId ? (payments || []).find((p) => p.morning_doc_id === docId) : null
+  const open = (payments || []).filter((p) => !p.paid_at)
+  const near = (a, b) => a != null && b != null && Math.abs(Number(a) - Number(b)) <= 2
+  const guess = open.find((p) => near(p.amount, x.total) || near(Number(p.amount) * 1.18, x.total) || near(p.amount, x.before_vat))
+  const [choice, setChoice] = useState(guess?.id || (open[0]?.id ?? 'new'))
+
+  useEffect(() => {
+    if (!num) return setDocId(null)
+    supabase
+      .from('morning_documents')
+      .select('id')
+      .eq('number', num)
+      .in('type', [305, 320, 400])
+      .limit(1)
+      .then(({ data }) => setDocId(data?.[0]?.id || null))
+  }, [num])
+
+  async function apply() {
+    if (!project) return
+    setSaving(true)
+    const date = x.date || new Date().toISOString().slice(0, 10)
+    if (choice === 'new') {
+      await supabase.from('project_payments').insert({
+        project_id: project.id,
+        label: x.description || 'תשלום',
+        amount: x.before_vat ?? x.total,
+        paid_at: date,
+        morning_doc_id: docId || null,
+        position: payments?.length || 0,
+      })
+    } else {
+      await supabase.from('project_payments').update({ paid_at: date, morning_doc_id: docId || null }).eq('id', choice)
+    }
+    await supabase.from('project_files').update({ applied_at: new Date().toISOString() }).eq('id', file.id)
+    setSaving(false)
+    onDone()
+  }
+
+  const kind = { tax_invoice_receipt: 'חשבונית מס/קבלה', receipt: 'קבלה', tax_invoice: 'חשבונית מס', other: 'מסמך' }[x.doc_type] || 'מסמך'
+  return (
+    <div className="quote-review">
+      <div className="qr-head">
+        🧾 {kind} {x.number} · {money(x.total)}
+        {x.date ? ` · ${shortDate(x.date)}` : ''}
+      </div>
+      {x.description && <p className="small" style={{ margin: '0 0 6px' }}>{x.description}</p>}
+      {paidBy ? (
+        <p className="small" style={{ margin: 0 }}>
+          ✓ נמצאה במורנינג ושויכה לפרויקט. התשלום "{paidBy.label}" סומן כשולם.
+        </p>
+      ) : file.applied_at ? (
+        <p className="small" style={{ margin: 0 }}>✓ טופל</p>
+      ) : !x.paid ? (
+        <p className="small muted" style={{ margin: 0 }}>זו חשבונית בלי קבלה, כלומר עוד לא סומן שהכסף התקבל.</p>
+      ) : (
+        <>
+          <p className="small" style={{ margin: '0 0 6px' }}>
+            {docId ? 'נמצאה במורנינג. ' : ''}לאיזה תשלום זה שייך?
+          </p>
+          <div className="btn-row" style={{ alignItems: 'center' }}>
+            <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="איזה תשלום שולם">
+              {open.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label} · {money(p.amount)}
+                </option>
+              ))}
+              <option value="new">תשלום חדש ששולם</option>
+            </select>
+            <button className="btn btn-primary btn-sm" disabled={saving || !project} onClick={apply}>
+              {saving ? 'מסמנת…' : 'לסמן ששולם'}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   )
 }
