@@ -1118,6 +1118,11 @@ function Tile({ task, weekDays, onChange, showWhen, ghostDay }) {
               {isDone ? '✓ הסתיים' : task.planned_for ? `↻ ממשיך ב${task.planned_for === t ? 'היום' : `יום ${dayName(task.planned_for)}`}` : '↻ עוד לא הסתיים'}
             </span>
           )}
+          {Array.isArray(task.checklist) && task.checklist.length > 0 && (
+            <span className="tile-check">
+              ☑ {task.checklist.filter((c) => c.done).length}/{task.checklist.length}
+            </span>
+          )}
           {!ghost && task.postponed >= 2 && <span className="postponed">נדחה {task.postponed} פעמים</span>}
           {!ghost && (task.worked_days || []).length > 0 && !isDone && (
             <span className="muted small">↻ יום {(task.worked_days || []).length + 1}</span>

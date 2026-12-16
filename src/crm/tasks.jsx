@@ -22,7 +22,7 @@ export const TYPES = {
 export const PRIORITIES = { urgent: 'דחוף', important: 'חשוב', later: 'יכול לחכות' }
 
 export const TASK_FIELDS =
-  'id, title, arm, type, project_id, client_id, order_id, priority, due_date, planned_for, in_focus, status, done_at, minutes_spent, timer_started_at, stage, advance, source, notes, created_at, position, day_part, postponed, lead_id, payment_id, worked_days, projects(name, client_id)'
+  'id, title, arm, type, project_id, client_id, order_id, priority, due_date, planned_for, in_focus, status, done_at, minutes_spent, timer_started_at, stage, advance, source, notes, created_at, position, day_part, postponed, lead_id, payment_id, worked_days, checklist, projects(name, client_id)'
 
 export function TaskTag({ arm, type, small }) {
   const a = ARMS[arm] || ARMS.studio
@@ -119,7 +119,7 @@ export function TaskRow({ task, onChange, showProject = true }) {
 
   return (
     <div className={`task-row ${done ? 'done' : ''}`}>
-      {editing && <TaskModal task={task} startMode={editing} onClose={() => setEditing(false)} onChange={onChange} />}
+      {editing && <TaskModal task={task} onClose={() => setEditing(false)} onChange={onChange} />}
       <input type="checkbox" checked={done} onChange={toggle} aria-label={`סימון: ${task.title}`} />
       <div className="task-body">
         <button type="button" className="task-title link-like" onClick={() => setEditing('view')}>
@@ -291,17 +291,25 @@ export function taskLink(task) {
   return null
 }
 
-// A task opened on its own: everything about it, the time worked, when it is, and what to do next.
-export function TaskModal({ task, startMode = 'view', onClose, onChange }) {
-  const [mode, setMode] = useState(startMode === true ? 'edit' : startMode)
+// A task opened on its own. Everything can be changed in place: name, tags, description, sub-tasks,
+// day, deadline, priority and work time. Nothing needs an "edit" mode.
+export function TaskModal({ task, onClose, onChange }) {
   const [busy, setBusy] = useState(false)
+  const [askTime, setAskTime] = useState(false)
+  const [more, setMore] = useState(false)
+  const [title, setTitle] = useState(task.title || '')
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [notes, setNotes] = useState(task.notes || '')
+  const [list, setList] = useState(Array.isArray(task.checklist) ? task.checklist : [])
+  const [newItem, setNewItem] = useState('')
   const t = today()
   const done = task.status === 'done'
   const worked = [...(task.worked_days || [])].sort()
   const link = taskLink(task)
-  // "Worked on it and will go on another day": the trace stays on the day it sat on.
+  // The day it sat on (if already here or past), else today: that is the day a "continue" leaves a trace on.
   const workedDay = task.planned_for && task.planned_for <= t ? task.planned_for : t
   const canContinue = !done && (!task.planned_for || task.planned_for <= t)
+  const [keepTrace, setKeepTrace] = useState(canContinue && (task.minutes_spent > 0 || !!task.timer_started_at || worked.length > 0))
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose()
@@ -324,39 +332,68 @@ export function TaskModal({ task, startMode = 'view', onClose, onChange }) {
 
   async function finish() {
     const fields = { status: 'done', ...(task.timer_started_at ? stopTimerFields(task) : {}) }
-    const ok = await update(fields)
-    if (!ok) return
-    if (!task.timer_started_at && !task.minutes_spent) setMode('askTime')
+    if (!(await update(fields))) return
+    if (!task.timer_started_at && !task.minutes_spent) setAskTime(true)
     else onClose()
   }
 
-  const goOn = (day) =>
-    update({ planned_for: day, day_part: 'am', worked_days: worked.includes(workedDay) ? worked : [...worked, workedDay] }, true)
+  async function remove() {
+    if (!window.confirm(`למחוק את המשימה "${task.title}"?`)) return
+    update({ status: 'dropped' }, true)
+  }
+
+  function saveTitle() {
+    setEditingTitle(false)
+    const v = title.trim()
+    if (v && v !== task.title) update({ title: v })
+    else setTitle(task.title)
+  }
+
+  const saveNotes = () => notes.trim() !== (task.notes || '').trim() && update({ notes: notes.trim() })
+
+  function saveList(next) {
+    setList(next)
+    update({ checklist: next })
+  }
+
+  // Choosing a day: with "worked on it" ticked, the old day keeps a faded trace and it does not count as postponing.
+  function pickDay(d) {
+    const fields = { planned_for: d, day_part: d === t ? partNow() : task.day_part || 'am', in_focus: false }
+    if (keepTrace && canContinue && d && d !== workedDay && !worked.includes(workedDay)) fields.worked_days = [...worked, workedDay]
+    update(fields, true)
+  }
 
   const days = nextWorkdays(5)
   const dayChip = (d) => (d === t ? 'היום' : d === addDays(t, 1) ? 'מחר' : `${dayName(d)} ${shortDate(d)}`)
+  const doneItems = list.filter((x) => x.done).length
+  const armKeys = Object.keys(ARMS)
+  const typeKeys = Object.keys(TYPES)
+  const prioKeys = Object.keys(PRIORITIES)
+  const next = (keys, cur) => keys[(keys.indexOf(cur) + 1) % keys.length]
+  const a = ARMS[task.arm] || ARMS.studio
 
   return createPortal(
     <div className="tm-overlay" onClick={onClose}>
       <div className="tm" role="dialog" aria-modal="true" aria-label={task.title} onClick={(e) => e.stopPropagation()}>
         <div className="tm-head">
-          <TaskTag arm={task.arm} type={task.type} />
+          <button type="button" className="tm-pill" style={{ background: a.color, color: '#fff' }} title="לשנות תחום" onClick={() => update({ arm: next(armKeys, task.arm) })}>
+            {a.label}
+          </button>
+          <button type="button" className="tm-pill" style={{ background: a.tint, color: a.dark }} title="לשנות סוג" onClick={() => update({ type: next(typeKeys, task.type) })}>
+            {TYPES[task.type] || task.type}
+          </button>
+          {link && (
+            <Link to={link.to} className="tm-pill tm-pill-link" onClick={onClose}>
+              🔗 {link.label} ←
+            </Link>
+          )}
           {done && <span className="pill">בוצע</span>}
           <button type="button" className="tm-close" onClick={onClose} aria-label="סגירה">
             ✕
           </button>
         </div>
 
-        {mode === 'edit' ? (
-          <TaskEditor
-            task={task}
-            onCancel={() => setMode('view')}
-            onDone={() => {
-              onChange?.()
-              onClose()
-            }}
-          />
-        ) : mode === 'askTime' ? (
+        {askTime ? (
           <div className="tm-section">
             <h2 className="tm-title">✓ {task.title}</h2>
             <b>כמה זה לקח בערך?</b>
@@ -372,114 +409,184 @@ export function TaskModal({ task, startMode = 'view', onClose, onChange }) {
             </div>
           </div>
         ) : (
-          <>
-            <h2 className="tm-title">{task.title}</h2>
-            {link && (
-              <Link to={link.to} className="tm-link">
-                {link.label} ←
-              </Link>
-            )}
+          <div className="tm-body">
+            <div className="tm-main">
+              {editingTitle ? (
+                <input
+                  className="tm-title-input"
+                  value={title}
+                  autoFocus
+                  onChange={(e) => setTitle(e.target.value)}
+                  onBlur={saveTitle}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur()
+                    if (e.key === 'Escape') {
+                      e.stopPropagation()
+                      setTitle(task.title)
+                      setEditingTitle(false)
+                    }
+                  }}
+                  aria-label="שם המשימה"
+                />
+              ) : (
+                <h2 className="tm-title" onClick={() => setEditingTitle(true)} title="לחיצה לשינוי השם">
+                  {task.title}
+                </h2>
+              )}
 
-            <dl className="tm-facts">
-              <div>
-                <dt>בלוז</dt>
-                <dd>
-                  {task.planned_for ? `${whenText(task)} · ${task.day_part === 'pm' ? 'אחה״צ' : 'בוקר'}` : 'לא שובץ'}
-                </dd>
+              <label className="tm-label" htmlFor={`notes-${task.id}`}>תיאור והערות</label>
+              <textarea
+                id={`notes-${task.id}`}
+                className="tm-notes-input"
+                rows={4}
+                value={notes}
+                placeholder="מה בדיוק צריך לעשות, קישורים, מה הלקוחה ביקשה…"
+                onChange={(e) => setNotes(e.target.value)}
+                onBlur={saveNotes}
+              />
+
+              <div className="tm-label">
+                תת-משימות {list.length > 0 && <span className="muted">· {doneItems} מתוך {list.length}</span>}
               </div>
-              {task.due_date && (
-                <div>
-                  <dt>מועד אחרון</dt>
-                  <dd>{shortDate(task.due_date)}</dd>
+              {list.length > 0 && (
+                <div className="goal-bar" style={{ marginBottom: 6 }}>
+                  <span style={{ width: `${(doneItems / list.length) * 100}%`, background: a.color }} />
                 </div>
               )}
-              <div>
-                <dt>עדיפות</dt>
-                <dd>{PRIORITIES[task.priority] || '—'}</dd>
-              </div>
-              {task.postponed >= 2 && (
-                <div>
-                  <dt>נדחה</dt>
-                  <dd className="postponed">{task.postponed} פעמים</dd>
-                </div>
-              )}
-            </dl>
-
-            {task.notes && <p className="tm-notes">{task.notes}</p>}
-
-            <TimeBox task={task} update={update} busy={busy} />
-
-            {worked.length > 0 && (
-              <p className="small tm-worked">
-                עבדתי על זה ב: {worked.map((d) => `${dayName(d)} ${shortDate(d)}`).join(' · ')}
-              </p>
-            )}
-
-            {!done && (
-              <div className="tm-section">
-                <b>מתי לעשות?</b>
-                <div className="tm-chips">
-                  {days.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      className={`chip ${task.planned_for === d ? 'on' : ''}`}
-                      disabled={busy}
-                      onClick={() => update({ planned_for: d, day_part: d === t ? partNow() : task.day_part || 'am', in_focus: false }, true)}
-                    >
-                      {dayChip(d)}
+              <ul className="tm-checklist">
+                {list.map((item, i) => (
+                  <li key={i} className={item.done ? 'done' : ''}>
+                    <input
+                      type="checkbox"
+                      checked={!!item.done}
+                      onChange={() => saveList(list.map((x, j) => (j === i ? { ...x, done: !x.done } : x)))}
+                      aria-label={item.text}
+                    />
+                    <span>{item.text}</span>
+                    <button type="button" className="tm-x" onClick={() => saveList(list.filter((_, j) => j !== i))} aria-label={`להסיר: ${item.text}`}>
+                      ✕
                     </button>
-                  ))}
-                  {task.planned_for && (
-                    <button type="button" className="chip" disabled={busy} onClick={() => update({ day_part: task.day_part === 'pm' ? 'am' : 'pm' })}>
-                      {task.day_part === 'pm' ? 'לבוקר' : 'לאחה״צ'}
-                    </button>
-                  )}
-                  {task.planned_for && (
-                    <button type="button" className="chip" disabled={busy} onClick={() => update({ planned_for: null, in_focus: false }, true)}>
+                  </li>
+                ))}
+              </ul>
+              <form
+                className="tm-add-item"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!newItem.trim()) return
+                  saveList([...list, { text: newItem.trim(), done: false }])
+                  setNewItem('')
+                }}
+              >
+                <input value={newItem} onChange={(e) => setNewItem(e.target.value)} placeholder="+ תת-משימה" aria-label="תת-משימה חדשה" />
+              </form>
+            </div>
+
+            <div className="tm-side">
+              {!done && (
+                <div className="tm-block">
+                  <div className="tm-label">מתי?</div>
+                  <div className="tm-chips">
+                    {days.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`chip ${task.planned_for === d ? 'on' : ''}`}
+                        disabled={busy}
+                        onClick={() => pickDay(d)}
+                      >
+                        {dayChip(d)}
+                      </button>
+                    ))}
+                    <button type="button" className={`chip ${!task.planned_for ? 'on' : ''}`} disabled={busy} onClick={() => update({ planned_for: null, in_focus: false }, true)}>
                       בלי יום
                     </button>
+                  </div>
+                  {task.planned_for && (
+                    <div className="seg tm-seg">
+                      <button type="button" className={task.day_part !== 'pm' ? 'on' : ''} onClick={() => update({ day_part: 'am' })}>
+                        בוקר
+                      </button>
+                      <button type="button" className={task.day_part === 'pm' ? 'on' : ''} onClick={() => update({ day_part: 'pm' })}>
+                        אחה״צ
+                      </button>
+                    </div>
+                  )}
+                  {task.planned_for && task.planned_for < t && <div className="small late-text">היה בלוז ל{dayName(task.planned_for)} {shortDate(task.planned_for)}</div>}
+                  {canContinue && (
+                    <label className="tm-trace">
+                      <input type="checkbox" checked={keepTrace} onChange={(e) => setKeepTrace(e.target.checked)} />
+                      <span>
+                        עבדתי על זה {workedDay === t ? 'היום' : `ב${dayName(workedDay)}`}
+                        <small>היום שבוחרים יהיה המשך, ו{workedDay === t ? 'היום' : `יום ${dayName(workedDay)}`} יישאר בלוז בצבע חלש</small>
+                      </span>
+                    </label>
                   )}
                 </div>
-              </div>
-            )}
-
-            {canContinue && (
-              <div className="tm-section tm-continue">
-                <b>עבדתי על זה {workedDay === t ? 'היום' : `ב${dayName(workedDay)}`} ועוד לא סיימתי. להמשיך ב:</b>
-                <div className="tm-chips">
-                  {nextWorkdays(4, addDays(t, 1)).map((d) => (
-                    <button key={d} type="button" className="chip" disabled={busy} onClick={() => goOn(d)}>
-                      {dayChip(d)}
-                    </button>
-                  ))}
-                </div>
-                <span className="muted small">המשימה תישאר גם ב{workedDay === t ? 'היום' : `יום ${dayName(workedDay)}`} בלוז, בצבע חלש.</span>
-              </div>
-            )}
-
-            {!done && task.order_id && task.stage && (
-              <p className="muted small" style={{ margin: '14px 0 0' }}>
-                {['awaiting_shipping', 'shipping'].includes(task.stage)
-                  ? 'סימון "בוצע" אומר שהמשלוח יצא, וסוגר את ההזמנה.'
-                  : 'סימון "בוצע" מעביר את ההזמנה לשלב הבא.'}
-              </p>
-            )}
-            <div className="tm-actions">
-              {!done ? (
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={finish}>
-                  ✓ בוצע
-                </button>
-              ) : (
-                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => update({ status: 'open' }, true)}>
-                  לפתוח מחדש
-                </button>
               )}
-              <button type="button" className="btn btn-ghost" onClick={() => setMode('edit')}>
-                ✎ עריכה
-              </button>
+
+              <div className="tm-block tm-facts">
+                <label>
+                  <span className="tm-label">מועד אחרון</span>
+                  <input type="date" value={task.due_date || ''} onChange={(e) => update({ due_date: e.target.value || null })} />
+                </label>
+                <div>
+                  <span className="tm-label">עדיפות</span>
+                  <button
+                    type="button"
+                    className={`chip ${task.priority === 'urgent' ? 'urgent' : ''}`}
+                    onClick={() => update({ priority: next(prioKeys, task.priority) })}
+                    title="לחיצה משנה"
+                  >
+                    {PRIORITIES[task.priority] || '—'}
+                  </button>
+                </div>
+              </div>
+
+              <TimeBox task={task} update={update} busy={busy} />
+
+              {(worked.length > 0 || task.postponed >= 2) && (
+                <p className="small tm-worked">
+                  {worked.length > 0 && <>עבדתי על זה ב: {worked.map((d) => `${dayName(d)} ${shortDate(d)}`).join(' · ')}</>}
+                  {task.postponed >= 2 && <span className="postponed"> · נדחה {task.postponed} פעמים</span>}
+                </p>
+              )}
+
+              {!done && task.order_id && task.stage && (
+                <p className="muted small" style={{ margin: '4px 0 0' }}>
+                  {['awaiting_shipping', 'shipping'].includes(task.stage)
+                    ? 'סימון "בוצע" אומר שהמשלוח יצא, וסוגר את ההזמנה.'
+                    : 'סימון "בוצע" מעביר את ההזמנה לשלב הבא.'}
+                </p>
+              )}
             </div>
-          </>
+          </div>
+        )}
+
+        {!askTime && (
+          <div className="tm-actions">
+            {!done ? (
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={finish}>
+                ✓ בוצע
+              </button>
+            ) : (
+              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => update({ status: 'open' }, true)}>
+                לפתוח מחדש
+              </button>
+            )}
+            <div className="tm-more">
+              <button type="button" className="btn btn-ghost" onClick={() => setMore((v) => !v)} aria-label="עוד פעולות">
+                ⋯
+              </button>
+              {more && (
+                <div className="tm-more-menu">
+                  <button type="button" onClick={remove}>
+                    מחיקת המשימה
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </div>
     </div>,
@@ -498,34 +605,34 @@ function TimeBox({ task, update, busy }) {
     : ''
 
   return (
-    <div className="tm-time">
+    <div className="tm-block tm-time">
       <div className="tm-time-line">
         <span>
-          ⏱ זמן עבודה: <b>{formatMinutes(task.minutes_spent) || 'עוד לא נמדד'}</b>
+          ⏱ <b>{formatMinutes(task.minutes_spent) || '0'}</b>
         </span>
         {running ? (
           <>
             <button type="button" className="chip on" disabled={busy} onClick={() => update(stopTimerFields(task))}>
-              ⏸ לעצור ולספור (<TimerSince from={task.timer_started_at} plain />)
+              ⏸ לעצור (<TimerSince from={task.timer_started_at} plain />)
             </button>
-            <button type="button" className="chip" disabled={busy} onClick={() => update(stopTimerFields(task, false))}>
+            <button type="button" className="link-btn small" disabled={busy} onClick={() => update(stopTimerFields(task, false))}>
               לעצור בלי לספור
             </button>
           </>
         ) : (
           task.status === 'open' && (
             <button type="button" className="chip" disabled={busy} onClick={() => update({ timer_started_at: new Date().toISOString() })}>
-              ▶ להתחיל טיימר
+              ▶ טיימר
             </button>
           )
         )}
         <button type="button" className="link-btn small" onClick={() => setFix((v) => !v)}>
-          תיקון זמן
+          תיקון
         </button>
       </div>
       {running && runningMins > 180 && (
         <p className="small late-text" style={{ margin: '6px 0 0' }}>
-          הטיימר רץ מ{since}. שכחת לעצור? אפשר לעצור בלי לספור ולתקן את הזמן ידנית.
+          הטיימר רץ מ{since}. שכחת לעצור? אפשר לעצור בלי לספור ולתקן ידנית.
         </p>
       )}
       {fix && (
@@ -533,14 +640,18 @@ function TimeBox({ task, update, busy }) {
           className="tm-fix"
           onSubmit={async (e) => {
             e.preventDefault()
-            const ok = await update({ minutes_spent: Math.max(0, Number(h || 0) * 60 + Number(m || 0)), ...(running ? { timer_started_at: null } : {}) })
+            const ok = await update({
+              minutes_spent: Math.max(0, Number(h || 0) * 60 + Number(m || 0)),
+              ...(running ? { timer_started_at: null } : {}),
+            })
             if (ok) setFix(false)
           }}
         >
-          <input type="number" min="0" value={h} onChange={(e) => setH(e.target.value)} aria-label="שעות" /> שעות
-          <input type="number" min="0" max="59" value={m} onChange={(e) => setM(e.target.value)} aria-label="דקות" /> דקות
-          <button className="btn btn-primary btn-sm" disabled={busy}>שמירה</button>
-          {running && <span className="muted small">(גם עוצר את הטיימר)</span>}
+          <input type="number" min="0" value={h} onChange={(e) => setH(e.target.value)} aria-label="שעות" /> ש׳
+          <input type="number" min="0" max="59" value={m} onChange={(e) => setM(e.target.value)} aria-label="דקות" /> דק׳
+          <button className="btn btn-primary btn-sm" disabled={busy}>
+            שמירה
+          </button>
         </form>
       )}
     </div>
