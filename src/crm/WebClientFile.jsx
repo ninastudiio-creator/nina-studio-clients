@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
+import ProjectFiles from './ProjectFiles'
 import { daysSince, money, shortDate, whatsappHref } from './lib'
 import { NewTaskForm, TASK_FIELDS, TaskRow, formatMinutes, localDate, useProjectStages } from './tasks'
 
@@ -34,6 +35,8 @@ export default function WebClientFile() {
   const [survey, setSurvey] = useState(undefined)
   const [documents, setDocuments] = useState([])
   const [adding, setAdding] = useState(false)
+  // Bumped after a quote is poured into the file, so the cards below re-read their fields.
+  const [fresh, setFresh] = useState(0)
   const [error, setError] = useState('')
 
   const loadProjects = useCallback(async () => {
@@ -272,7 +275,16 @@ export default function WebClientFile() {
           </div>
 
           <aside className="file-side">
-            <MoneyCard project={project} payments={payments} onChange={reloadAll} />
+            <MoneyCard key={`m-${project.id}-${fresh}`} project={project} payments={payments} onChange={reloadAll} />
+            <ProjectFiles
+              client={client}
+              project={project}
+              payments={payments}
+              onApplied={async () => {
+                await Promise.all([loadProjects(), loadProject()])
+                setFresh((n) => n + 1)
+              }}
+            />
             <section className="card">
               <h3>קישורים וקבצים</h3>
               <div className="file-links">
@@ -294,8 +306,8 @@ export default function WebClientFile() {
               </div>
               <ProjectLinks project={project} onChange={loadProjects} />
             </section>
-            <ContactCard client={client} />
-            <NotesCard project={project} />
+            <ContactCard key={`c-${fresh}`} client={client} />
+            <NotesCard key={`n-${project.id}-${fresh}`} project={project} />
           </aside>
         </div>
       )}

@@ -38,7 +38,6 @@ export default function WebProjects() {
   if (!projects || !stages) return <CrmLayout><p>טוען...</p></CrmLayout>
 
   const stageOf = (k) => stages.find((s) => s.key === k)
-  const flow = stages.filter((s) => s.in_flow)
   const t = localDate()
   const needle = q.trim().toLowerCase()
   const match = (p) =>
@@ -124,7 +123,6 @@ export default function WebProjects() {
         {rows.map((p) => {
           const st = statusOf(p)
           const s = stageOf(p.stage)
-          const i = flow.findIndex((x) => x.key === p.stage)
           const open = projectTasks(p)
             .filter((x) => x.status === 'open')
             .sort((a, b) => (a.stage === p.stage ? 0 : 1) - (b.stage === p.stage ? 0 : 1) || (a.position ?? 0) - (b.position ?? 0))
@@ -152,14 +150,7 @@ export default function WebProjects() {
                   <span className="muted">{p.status === 'dropped' ? '—' : `באוויר · ${shortDate(p.stage_since)}`}</span>
                 ) : (
                   <>
-                    <span>{s?.label}</span>
-                    {i >= 0 && (
-                      <span className="pt-progress">
-                        {flow.map((x, j) => (
-                          <i key={x.key} className={j < i ? 'past' : j === i ? 'current' : ''} />
-                        ))}
-                      </span>
-                    )}
+                    <b>{s?.label}</b>
                     <span className={`small ${late ? 'late-text' : 'muted'}`}>
                       {s?.owner === 'client' ? 'אצל הלקוחה' : 'אצלי'} · {days} ימים
                     </span>

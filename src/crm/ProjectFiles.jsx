@@ -1,0 +1,292 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { money, shortDate } from './lib'
+
+// Files on a client's website file. A price quote is read by the agent (Claude), and what it found
+// can be poured into the file with one approval: price, payments, scope, deadline, contact details.
+
+const KINDS = {
+  quote: 'הצעת מחיר',
+  contract: 'חוזה',
+  brief: 'אפיון / בריף',
+  design: 'עיצוב',
+  other: 'אחר',
+}
+
+const guessKind = (name) =>
+  /הצע|quote|proposal|price|מחיר/i.test(name)
+    ? 'quote'
+    : /חוזה|הסכם|contract|agreement/i.test(name)
+      ? 'contract'
+      : /אפיון|בריף|brief|שאלון/i.test(name)
+        ? 'brief'
+        : /עיצוב|design|figma|סקיצ/i.test(name)
+          ? 'design'
+          : 'other'
+
+const readable = (mime) => /pdf|image\/(png|jpeg|webp|gif)/.test(mime || '')
+
+function sizeText(n) {
+  if (!n) return ''
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)}KB`
+  return `${(n / 1024 / 1024).toFixed(1)}MB`
+}
+
+export default function ProjectFiles({ client, project, payments, onApplied }) {
+  const [files, setFiles] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [over, setOver] = useState(false)
+  const input = useRef(null)
+
+  const load = useCallback(async () => {
+    const { data } = await supabase
+      .from('project_files')
+      .select('*')
+      .eq('client_id', client.id)
+      .order('created_at', { ascending: false })
+    setFiles(data || [])
+  }, [client.id])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // While a quote is being read, check again every few seconds.
+  const waiting = (files || []).some((f) => f.parse_status === 'pending')
+  useEffect(() => {
+    if (!waiting) return
+    const id = setInterval(load, 5000)
+    return () => clearInterval(id)
+  }, [waiting, load])
+
+  async function upload(list) {
+    setBusy(true)
+    for (const file of list) {
+      const ext = (file.name.match(/\.[a-z0-9]+$/i)?.[0] || '').toLowerCase()
+      const path = `${client.id}/${crypto.randomUUID()}${ext}`
+      const { error } = await supabase.storage.from('project-files').upload(path, file, { contentType: file.type || undefined })
+      if (error) {
+        alert(`ההעלאה נכשלה: ${file.name}`)
+        continue
+      }
+      const kind = guessKind(file.name)
+      await supabase.from('project_files').insert({
+        client_id: client.id,
+        project_id: project?.id || null,
+        name: file.name,
+        path,
+        size: file.size,
+        mime: file.type,
+        kind,
+        parse_status: kind === 'quote' && readable(file.type) ? 'pending' : 'none',
+      })
+    }
+    setBusy(false)
+    load()
+  }
+
+  async function open(f) {
+    const { data, error } = await supabase.storage.from('project-files').createSignedUrl(f.path, 3600)
+    if (error) return alert('לא הצלחתי לפתוח את הקובץ')
+    window.open(data.signedUrl, '_blank', 'noopener')
+  }
+
+  async function setKind(f, kind) {
+    const fields = { kind }
+    if (kind === 'quote' && readable(f.mime) && f.parse_status === 'none') fields.parse_status = 'pending'
+    await supabase.from('project_files').update(fields).eq('id', f.id)
+    load()
+  }
+
+  async function remove(f) {
+    if (!window.confirm(`למחוק את "${f.name}"?`)) return
+    await supabase.storage.from('project-files').remove([f.path])
+    await supabase.from('project_files').delete().eq('id', f.id)
+    load()
+  }
+
+  return (
+    <section
+      className={`card files-card ${over ? 'over' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        if (e.dataTransfer.files?.length) upload([...e.dataTransfer.files])
+      }}
+    >
+      <div className="section-head">
+        <h3>קבצים</h3>
+        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => input.current?.click()}>
+          {busy ? 'מעלה…' : '+ העלאה'}
+        </button>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files?.length) upload([...e.target.files])
+            e.target.value = ''
+          }}
+        />
+      </div>
+      {files && files.length === 0 && (
+        <p className="muted small" style={{ margin: 0 }}>
+          גוררים לכאן קבצים, או לוחצים "העלאה". הצעת מחיר (PDF) נקראת לבד, והפרטים שבה נכנסים לתיק באישור שלך.
+        </p>
+      )}
+      {(files || []).map((f) => (
+        <div key={f.id} className="file-row">
+          <div className="file-line">
+            <button type="button" className="file-name" onClick={() => open(f)} title="פתיחה">
+              📄 {f.name}
+            </button>
+            <select value={f.kind} onChange={(e) => setKind(f, e.target.value)} aria-label="סוג הקובץ">
+              {Object.entries(KINDS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="tm-x" onClick={() => remove(f)} aria-label={`למחוק: ${f.name}`}>
+              ✕
+            </button>
+          </div>
+          <div className="muted small">
+            {shortDate(f.created_at)}
+            {f.size ? ` · ${sizeText(f.size)}` : ''}
+            {f.parse_status === 'pending' && ' · ⏳ קוראת את ההצעה… (עד דקה)'}
+            {f.parse_status === 'error' && <span className="late-text"> · לא הצלחתי לקרוא: {f.parse_error}</span>}
+            {f.applied_at && f.parse_status === 'done' && ` · ✓ טופל ${shortDate(f.applied_at)}`}
+          </div>
+          {f.parse_status === 'done' && f.extracted && !f.applied_at && (
+            <QuoteReview file={f} client={client} project={project} payments={payments} onDone={() => { load(); onApplied?.() }} />
+          )}
+        </div>
+      ))}
+    </section>
+  )
+}
+
+// What was found in the quote, with a tick for each part that should go into the file.
+function QuoteReview({ file, client, project, payments, onDone }) {
+  const x = file.extracted
+  const hasPayments = (payments || []).length > 0
+  const contact = [
+    ['contact_name', 'איש/אשת קשר', x.contact_name],
+    ['phone', 'טלפון', x.phone],
+    ['email', 'מייל', x.email],
+  ].filter(([k, , v]) => v && !client[k])
+  const [pick, setPick] = useState({
+    price: x.total_price != null && project && Number(project.price || 0) !== Number(x.total_price),
+    payments: (x.payments || []).length > 0 && !hasPayments,
+    scope: (x.scope || []).length > 0 || !!x.timeline,
+    due: !!x.due_date && !project?.due_date,
+    contact: contact.length > 0,
+  })
+  const [saving, setSaving] = useState(false)
+  const toggle = (k) => setPick({ ...pick, [k]: !pick[k] })
+
+  async function apply() {
+    setSaving(true)
+    const fields = {}
+    if (pick.price) fields.price = x.total_price
+    if (pick.due) fields.due_date = x.due_date
+    if (pick.scope) {
+      const lines = [
+        `מהצעת המחיר (${file.name}):`,
+        ...(x.project_kind ? [x.project_kind] : []),
+        ...(x.scope || []).map((s) => `• ${s}`),
+        ...(x.timeline ? [`לוח זמנים: ${x.timeline}`] : []),
+      ]
+      fields.notes = [project.notes, lines.join('\n')].filter(Boolean).join('\n\n')
+    }
+    if (Object.keys(fields).length) await supabase.from('projects').update(fields).eq('id', project.id)
+    if (pick.payments) {
+      await supabase.from('project_payments').insert(
+        x.payments.map((p, i) => ({
+          project_id: project.id,
+          label: p.when ? `${p.label} · ${p.when}` : p.label,
+          amount: p.amount,
+          position: (payments?.length || 0) + i,
+        }))
+      )
+    }
+    if (pick.contact) {
+      await supabase
+        .from('clients')
+        .update(Object.fromEntries(contact.map(([k, , v]) => [k, v])))
+        .eq('id', client.id)
+    }
+    await supabase.from('project_files').update({ applied_at: new Date().toISOString() }).eq('id', file.id)
+    setSaving(false)
+    onDone()
+  }
+
+  const Row = ({ k, label, children, disabled }) => (
+    <label className={`qr-row ${disabled ? 'disabled' : ''}`}>
+      <input type="checkbox" checked={!!pick[k]} disabled={disabled} onChange={() => toggle(k)} />
+      <span>
+        <b>{label}</b>
+        <span className="qr-val">{children}</span>
+      </span>
+    </label>
+  )
+
+  return (
+    <div className="quote-review">
+      <div className="qr-head">✨ מה מצאתי בהצעה</div>
+      {x.summary && <p className="small" style={{ margin: '0 0 8px' }}>{x.summary}</p>}
+      {!project && <p className="small late-text">אין פרויקט פתוח ללקוחה, אז אפשר רק לשמור פרטי קשר.</p>}
+      {x.total_price != null && (
+        <Row k="price" label="מחיר" disabled={!project}>
+          {money(x.total_price)}
+          {x.vat === 'excluded' ? ' + מע"מ' : x.vat === 'included' ? ' כולל מע"מ' : ''}
+          {project?.price ? <span className="muted"> (בתיק עכשיו: {money(project.price)})</span> : null}
+        </Row>
+      )}
+      {(x.payments || []).length > 0 && (
+        <Row k="payments" label={`פריסת תשלומים (${x.payments.length})`} disabled={!project}>
+          {x.payments.map((p) => `${p.label}${p.amount != null ? ` ${money(p.amount)}` : ''}`).join(' · ')}
+          {hasPayments && <span className="muted"> · כבר יש תשלומים בתיק, הם יתווספו אליהם</span>}
+        </Row>
+      )}
+      {((x.scope || []).length > 0 || x.timeline) && (
+        <Row k="scope" label="מה כלול ולוח זמנים → להערות" disabled={!project}>
+          {[x.project_kind, ...(x.scope || [])].filter(Boolean).join(' · ')}
+          {x.timeline ? ` · ${x.timeline}` : ''}
+        </Row>
+      )}
+      {x.due_date && (
+        <Row k="due" label="תאריך סיום" disabled={!project}>
+          {shortDate(x.due_date)}
+        </Row>
+      )}
+      {contact.length > 0 && (
+        <Row k="contact" label="פרטי קשר חסרים">
+          {contact.map(([, l, v]) => `${l}: ${v}`).join(' · ')}
+        </Row>
+      )}
+      {x.valid_until && <p className="muted small" style={{ margin: '6px 0 0' }}>ההצעה בתוקף עד {shortDate(x.valid_until)}</p>}
+      <div className="btn-row" style={{ marginTop: 10 }}>
+        <button className="btn btn-primary btn-sm" disabled={saving || !Object.values(pick).some(Boolean)} onClick={apply}>
+          {saving ? 'מכניסה…' : 'להכניס לתיק'}
+        </button>
+        <button
+          className="link-btn small"
+          onClick={async () => {
+            await supabase.from('project_files').update({ applied_at: new Date().toISOString() }).eq('id', file.id)
+            onDone()
+          }}
+        >
+          לא צריך
+        </button>
+      </div>
+    </div>
+  )
+}
