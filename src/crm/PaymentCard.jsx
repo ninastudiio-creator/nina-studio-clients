@@ -241,9 +241,7 @@ export default function PaymentCard({ project, payments, onChange }) {
                   <button className="pc-x" onClick={() => remove(row)} aria-label={`למחוק את ${row.label}`}>
                     ✕
                   </button>
-                ) : (
-                  <span className="pc-x" />
-                )}
+                ) : null}
               </li>
             )
           })}
