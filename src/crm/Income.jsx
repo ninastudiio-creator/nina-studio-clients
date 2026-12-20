@@ -251,7 +251,7 @@ export default function Income() {
 
   return (
     <CrmLayout>
-      <h1>הכנסות</h1>
+      <h1>כספים</h1>
       <p className="sub">כל העסק: ההכנסות כמו שמורנינג סופר אותן (חשבוניות מס וחשבוניות מס/קבלה, כולל מע"מ, פחות זיכויים). מתעדכן כל שעה.</p>
       {error && <p style={{ color: 'var(--color-danger)' }}>{error}</p>}
 

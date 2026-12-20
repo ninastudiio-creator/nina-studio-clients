@@ -53,11 +53,11 @@ export default function Today() {
       .select(`${ORDER_FIELDS}, clients(name)`)
       .neq('stage', 'closed')
       .then(({ data }) => setOrders(data || []))
-    supabase
-      .from('orders')
-      .select('id', { count: 'exact', head: true })
-      .eq('needs_review', true)
-      .then(({ count }) => setReviewCount(count || 0))
+    // Orders and clients from the sheets import that still need a look (the review page).
+    Promise.all([
+      supabase.from('orders').select('id', { count: 'exact', head: true }).eq('needs_review', true),
+      supabase.from('clients').select('id', { count: 'exact', head: true }).eq('needs_review', true),
+    ]).then(([o, c]) => setReviewCount((o.count || 0) + (c.count || 0)))
     supabase
       .from('leads')
       .select('id, name, phone, stage, stage_since, last_contact_at')
@@ -146,7 +146,7 @@ export default function Today() {
                 {reviewCount > 0 && (
                   <Link to="/crm/review" className="list-row">
                     <div>
-                      <div className="name">{reviewCount} הזמנות מהשיטס לבדיקה</div>
+                      <div className="name">{reviewCount} רשומות לבדיקה</div>
                       <div className="muted">כפילויות, החזרים, מוצר חסר</div>
                     </div>
                   </Link>

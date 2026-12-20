@@ -1275,3 +1275,17 @@ a.pt-row:hover { background: #faf8f3; }
 
 /* Amount flush to the left edge; the delete ✕ floats just outside it on hover. */
 .pc-rows li .pc-x { position: absolute; inset-inline-end: -18px; top: 50%; transform: translateY(-50%); }
+
+/* ---------- Menu: my week on top, then albums / websites / studio ---------- */
+.crm-nav a.crm-nav-top { font-weight: 800; font-size: 1rem; margin-bottom: 4px; }
+.crm-nav .crm-nav-group { font-size: 0.95rem; font-weight: 800; letter-spacing: 0; opacity: 1; margin-top: 12px; padding: 8px 12px 4px; }
+.crm-nav .crm-nav-group::before { width: 9px; height: 9px; }
+.crm-nav-group.studio::before { background: #e3b766; }
+.crm-nav .crm-nav-group ~ a:not(.crm-nav-top) { padding-inline-start: 29px; }
+@media (max-width: 900px) {
+  .crm-nav .crm-nav-group { margin-top: 0; padding: 8px 6px 8px 12px; white-space: nowrap; }
+  .crm-nav .crm-nav-group ~ a:not(.crm-nav-top) { padding-inline-start: 12px; }
+}
+.coming-soon { max-width: 520px; }
+.coming-soon b { display: inline-block; font-size: 0.78rem; background: var(--color-blue-light); color: var(--color-navy); border-radius: 999px; padding: 2px 10px; }
+.coming-soon p { margin: 10px 0 0; color: var(--color-text-muted); }

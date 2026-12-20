@@ -8,10 +8,8 @@ export default function CrmLayout({ children }) {
 
   useEffect(() => {
     Promise.all([
-      supabase.from('orders').select('id', { count: 'exact', head: true }).eq('needs_review', true),
-      supabase.from('clients').select('id', { count: 'exact', head: true }).eq('needs_review', true),
       supabase.from('orders').select('id', { count: 'exact', head: true }).neq('stage', 'closed'),
-    ]).then(([o, c, open]) => setCounts({ review: (o.count || 0) + (c.count || 0), open: open.count || 0 }))
+    ]).then(([open]) => setCounts({ open: open.count || 0 }))
   }, [])
 
   return (
@@ -20,20 +18,25 @@ export default function CrmLayout({ children }) {
         <div className="crm-nav-logo">
           Nina Studio<small>מערכת לקוחות</small>
         </div>
-        <NavLink to="/home">השבוע שלי</NavLink>
-        <NavLink to="/crm/income">הכנסות</NavLink>
-        <NavLink to="/crm/data">נתונים</NavLink>
-        <NavLink to="/crm" end className="crm-nav-group albums">אלבומים</NavLink>
+        <NavLink to="/home" className="crm-nav-top">השבוע שלי</NavLink>
+
+        <div className="crm-nav-group albums">אלבומים</div>
+        <NavLink to="/crm" end>דשבורד</NavLink>
         <NavLink to="/crm/orders">
           הזמנות {counts.open > 0 && <span className="count">{counts.open}</span>}
         </NavLink>
         <NavLink to="/crm/clients">לקוחות</NavLink>
         <NavLink to="/crm/leads">לידים</NavLink>
-        <NavLink to="/crm/review">
-          לבדיקה {counts.review > 0 && <span className="count">{counts.review}</span>}
-        </NavLink>
-        <NavLink to="/websites" end className="crm-nav-group websites">אתרים</NavLink>
-        <NavLink to="/websites/all">לקוחות ופרויקטים</NavLink>
+        <NavLink to="/crm/products">פיתוח מוצרים</NavLink>
+
+        <div className="crm-nav-group websites">אתרים</div>
+        <NavLink to="/websites" end>דשבורד</NavLink>
+        <NavLink to="/websites/all">פרויקטים</NavLink>
+        <NavLink to="/websites/leads">לידים</NavLink>
+
+        <div className="crm-nav-group studio">סטודיו</div>
+        <NavLink to="/crm/income">כספים</NavLink>
+        <NavLink to="/crm/data">נתונים</NavLink>
         <div className="spacer" />
         <button onClick={() => supabase.auth.signOut()}>התנתקות</button>
       </nav>

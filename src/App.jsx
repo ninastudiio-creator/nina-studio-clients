@@ -19,6 +19,7 @@ import WebDashboard from './crm/WebDashboard'
 import MyWeek from './crm/MyWeek'
 import WebClientFile from './crm/WebClientFile'
 import WebProjects from './crm/WebProjects'
+import ComingSoon from './crm/ComingSoon'
 
 // The old website client page now lives in the CRM.
 function OldClientRedirect() {
@@ -36,7 +37,9 @@ const crmRoutes = [
   ['/crm/leads', Leads],
   ['/crm/data', Data],
   ['/crm/income', Income],
+  ['/crm/products', () => <ComingSoon title="פיתוח מוצרים" text="כאן יחיו הרעיונות למוצרים חדשים: מגזין, מסגרות ואלבומים נוסטלגיים, מרעיון ועד שהם באוויר." />],
   ['/websites', WebDashboard],
+  ['/websites/leads', () => <ComingSoon title="לידים · אתרים" text="כאן יופיעו הלידים של האתרים, בנפרד מהלידים של האלבומים." />],
   ['/websites/all', WebProjects],
   ['/websites/:clientId', WebClientFile],
 ]
