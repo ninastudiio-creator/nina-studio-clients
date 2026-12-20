@@ -1305,6 +1305,9 @@ a.pt-row:hover { background: #faf8f3; }
 .wl-wa { font-size: 0.8rem; color: #2f7d4a; text-decoration: none; font-weight: 600; }
 .wl-wa:hover { text-decoration: underline; }
 .wl-why { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: 420px; }
+.wl-back { display: inline-block; margin-inline-start: 8px; font-size: 0.72rem; color: #8a6a1f; background: #f7edd3; border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+.crm .wl-why input.wl-date { width: auto; padding: 3px 6px; font-size: 0.8rem; }
+.crm .wl-why input.wl-snooze-note { width: 150px; padding: 3px 8px; font-size: 0.8rem; }
 .crm .card.wl-new { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin-bottom: 14px; align-items: center; }
 .wl-sources, .wl-new .wl-wide { grid-column: 1 / -1; }
 .wl-sources { display: flex; gap: 6px; flex-wrap: wrap; }

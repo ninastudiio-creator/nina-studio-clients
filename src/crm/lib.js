@@ -126,3 +126,12 @@ export function stageSinceText(order) {
   if (diff === 1) return 'אתמול'
   return `${shortDate(order.stage_since)} (${diff === 2 ? 'יומיים' : `${diff} ימים`})`
 }
+
+// Today as 'YYYY-MM-DD' in local time.
+export function todayKey() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// A lead set aside until a date that hasn't come yet.
+export const isSnoozed = (p) => !!p.snooze_until && p.snooze_until > todayKey()

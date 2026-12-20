@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
-import { daysSince, shortDate, whatsappHref } from './lib'
+import { daysSince, isSnoozed, shortDate, todayKey, whatsappHref } from './lib'
 
 // Website leads: website projects at the lead / discovery stage.
 // From here a lead moves on (call held, closed → work starts) or is marked as not closed, with a reason.
@@ -11,16 +11,25 @@ const SOURCES = ['אינסטגרם', 'המלצה', 'גוגל', 'לקוחה חו�
 const LOST = ['יקר לה', 'בחרה מישהו אחר', 'לא ענתה', 'לא הזמן', 'לא מתאים לי']
 const LEAD_STAGES = ['lead', 'discovery']
 const STAGE_TEXT = { lead: 'ליד חדש', discovery: 'שיחת אפיון' }
+const SNOOZE = [['שבוע', 7], ['שבועיים', 14], ['חודש', 30]]
+const UNSNOOZE = { snooze_until: null, snooze_note: null }
+
+function plusDays(n) {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 export default function WebLeads() {
   const [list, setList] = useState(null)
   const [adding, setAdding] = useState(false)
   const [showLost, setShowLost] = useState(false)
+  const [showSnoozed, setShowSnoozed] = useState(false)
 
   const load = useCallback(async () => {
     const { data } = await supabase
       .from('projects')
-      .select('id, client_id, name, kind, stage, stage_since, status, lead_source, lost_reason, notes, created_at, clients(name, contact_name, phone)')
+      .select('id, client_id, name, kind, stage, stage_since, status, lead_source, lost_reason, snooze_until, snooze_note, notes, created_at, clients(name, contact_name, phone)')
       .eq('arm', 'websites')
       .order('created_at', { ascending: false })
     setList(data || [])
@@ -44,7 +53,10 @@ export default function WebLeads() {
     )
   }
 
-  const open = list.filter((p) => p.status === 'active' && LEAD_STAGES.includes(p.stage))
+  const leads = list.filter((p) => p.status === 'active' && LEAD_STAGES.includes(p.stage))
+  const snoozed = leads.filter(isSnoozed).sort((a, b) => a.snooze_until.localeCompare(b.snooze_until))
+  // Leads back from snooze go first.
+  const open = leads.filter((p) => !isSnoozed(p)).sort((a, b) => !!b.snooze_until - !!a.snooze_until)
   const lost = list.filter((p) => p.status === 'dropped' && (p.lost_reason || LEAD_STAGES.includes(p.stage)))
   const year = String(new Date().getFullYear())
   const thisYear = list.filter((p) => p.created_at?.startsWith(year))
@@ -63,6 +75,7 @@ export default function WebLeads() {
 
       <div className="wl-kpis">
         <span><b>{open.length}</b> פתוחים</span>
+        {snoozed.length > 0 && <span><b>{snoozed.length}</b> בהמתנה</span>}
         <span><b>{won.length}</b> נסגרו השנה</span>
         {rate != null && <span><b>{rate}%</b> סגירה</span>}
       </div>
@@ -76,6 +89,28 @@ export default function WebLeads() {
           {open.map((p) => (
             <LeadRow key={p.id} p={p} onMove={move} />
           ))}
+        </div>
+      )}
+
+      {snoozed.length > 0 && (
+        <div className="wl-lost">
+          <button className="pc-add" onClick={() => setShowSnoozed((v) => !v)}>
+            {showSnoozed ? '▾' : '▸'} בהמתנה ({snoozed.length})
+          </button>
+          {showSnoozed && (
+            <ul>
+              {snoozed.map((p) => (
+                <li key={p.id}>
+                  <Link to={`/websites/${p.client_id}`}>{p.clients?.name || p.name}</Link>
+                  <span className="muted">{p.snooze_note || STAGE_TEXT[p.stage]}</span>
+                  <span className="muted">חוזר ב-{shortDate(p.snooze_until)}</span>
+                  <button className="pc-add" onClick={() => move(p, UNSNOOZE)}>
+                    להחזיר עכשיו
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -105,11 +140,18 @@ export default function WebLeads() {
 }
 
 function LeadRow({ p, onMove }) {
-  const [asking, setAsking] = useState(false)
-  const days = daysSince(p.stage_since || p.created_at)
+  const [asking, setAsking] = useState(null) // 'lost' | 'snooze'
+  const [note, setNote] = useState('')
+  const [pickDate, setPickDate] = useState('')
+  const back = !!p.snooze_until // returned from snooze
+  const since = back && p.snooze_until > (p.stage_since || '') ? p.snooze_until : p.stage_since || p.created_at
+  const days = daysSince(since)
   const late = days >= (p.stage === 'lead' ? 2 : 4)
   const wa = whatsappHref(p.clients?.phone)
   const now = new Date().toISOString()
+  // Any move clears an old snooze.
+  const go = (fields) => onMove(p, { ...UNSNOOZE, ...fields })
+  const snooze = (date) => date && onMove(p, { snooze_until: date, snooze_note: note.trim() || null })
 
   return (
     <div className="card wl-row">
@@ -117,6 +159,7 @@ function LeadRow({ p, onMove }) {
         <Link to={`/websites/${p.client_id}`} className="wl-name">
           {p.clients?.name || p.name}
         </Link>
+        {back && <span className="wl-back">חזר מהמתנה{p.snooze_note ? ` · ${p.snooze_note}` : ''}</span>}
         <div className="wl-meta">
           {[p.kind, p.lead_source, p.clients?.contact_name].filter(Boolean).join(' · ')}
         </div>
@@ -127,15 +170,46 @@ function LeadRow({ p, onMove }) {
         <span className={late ? 'late-text' : 'muted'}>{days === 0 ? 'היום' : `לפני ${days} ימים`}</span>
       </div>
       <div className="wl-actions">
-        {asking ? (
+        {asking === 'lost' ? (
           <div className="wl-why">
             <span className="muted">למה?</span>
             {LOST.map((r) => (
-              <button key={r} className="chip" onClick={() => onMove(p, { status: 'dropped', lost_reason: r, stage_since: now })}>
+              <button key={r} className="chip" onClick={() => go({ status: 'dropped', lost_reason: r, stage_since: now })}>
                 {r}
               </button>
             ))}
-            <button className="pc-x" style={{ opacity: 0.7 }} onClick={() => setAsking(false)} aria-label="ביטול">✕</button>
+            <button className="pc-x" style={{ opacity: 0.7 }} onClick={() => setAsking(null)} aria-label="ביטול">✕</button>
+          </div>
+        ) : asking === 'snooze' ? (
+          <div className="wl-why">
+            <span className="muted">עד מתי?</span>
+            {SNOOZE.map(([label, n]) => (
+              <button key={n} className="chip" onClick={() => snooze(plusDays(n))}>
+                {label}
+              </button>
+            ))}
+            <input
+              type="date"
+              className="wl-date"
+              min={plusDays(1)}
+              value={pickDate}
+              onChange={(e) => setPickDate(e.target.value)}
+              aria-label="תאריך אחר"
+            />
+            {pickDate && (
+              <button className="btn btn-primary btn-sm" onClick={() => snooze(pickDate)}>
+                אישור
+              </button>
+            )}
+            <input
+              type="text"
+              className="wl-snooze-note"
+              placeholder="סיבה (לא חובה)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              aria-label="סיבה"
+            />
+            <button className="pc-x" style={{ opacity: 0.7 }} onClick={() => setAsking(null)} aria-label="ביטול">✕</button>
           </div>
         ) : (
           <>
@@ -145,14 +219,17 @@ function LeadRow({ p, onMove }) {
               </a>
             )}
             {p.stage === 'lead' && (
-              <button className="btn btn-secondary btn-sm" onClick={() => onMove(p, { stage: 'discovery', stage_since: now })}>
+              <button className="btn btn-secondary btn-sm" onClick={() => go({ stage: 'discovery', stage_since: now })}>
                 נקבעה שיחה
               </button>
             )}
-            <button className="btn btn-primary btn-sm" onClick={() => onMove(p, { stage: 'materials', stage_since: now })}>
+            <button className="btn btn-primary btn-sm" onClick={() => go({ stage: 'materials', stage_since: now })}>
               נסגר 🎉
             </button>
-            <button className="pc-add" onClick={() => setAsking(true)}>
+            <button className="pc-add" onClick={() => setAsking('snooze')}>
+              בהמתנה
+            </button>
+            <button className="pc-add" onClick={() => setAsking('lost')}>
               לא נסגר
             </button>
           </>

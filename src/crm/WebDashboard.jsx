@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
-import { daysSince, money, stageSinceText } from './lib'
+import { daysSince, isSnoozed, money, stageSinceText } from './lib'
 import { NewTaskForm, TASK_FIELDS, TaskRow, TYPES, urgencyOf, useProjectStages, localDate } from './tasks'
 
 const today = () => localDate()
@@ -30,7 +30,7 @@ export default function WebDashboard() {
   const load = useCallback(() => {
     supabase
       .from('projects')
-      .select('id, client_id, name, kind, stage, stage_since, status, price, clients(name), project_payments(amount, due_date, paid_at)')
+      .select('id, client_id, name, kind, stage, stage_since, status, snooze_until, price, clients(name), project_payments(amount, due_date, paid_at)')
       .eq('arm', 'websites')
       .order('stage_since', { ascending: false })
       .then(({ data }) => setProjects(data || []))
@@ -80,7 +80,7 @@ export default function WebDashboard() {
 
   const mine = active.filter((p) => owner(p) === 'me' && !['lead', 'discovery'].includes(p.stage))
   const atClients = active.filter((p) => owner(p) === 'client')
-  const leads = active.filter((p) => ['lead', 'discovery'].includes(p.stage))
+  const leads = active.filter((p) => ['lead', 'discovery'].includes(p.stage) && !isSnoozed(p))
   const oldestAtClient = atClients.reduce((m, p) => Math.max(m, daysSince(p.stage_since)), 0)
 
   // Task groups for the chosen view.

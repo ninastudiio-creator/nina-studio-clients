@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
-import { daysSince, money, shortDate } from './lib'
+import { daysSince, isSnoozed, money, shortDate } from './lib'
 import { formatMinutes, localDate, useProjectStages } from './tasks'
 
 const DAY = 86400000
@@ -21,7 +21,7 @@ export default function WebProjects() {
     supabase
       .from('projects')
       .select(
-        'id, client_id, name, kind, stage, stage_since, status, price, created_at, updated_at, clients(name, contact_name), project_payments(label, amount, due_date, paid_at)'
+        'id, client_id, name, kind, stage, stage_since, status, snooze_until, price, created_at, updated_at, clients(name, contact_name), project_payments(label, amount, due_date, paid_at)'
       )
       .eq('arm', 'websites')
       .order('updated_at', { ascending: false })
@@ -49,7 +49,7 @@ export default function WebProjects() {
   const paidOf = (p) => (p.project_payments || []).filter((x) => x.paid_at).reduce((s, x) => s + Number(x.amount || 0), 0)
 
   const active = list.filter((p) => p.status === 'active' && !['lead', 'discovery', 'hold', 'maintenance'].includes(p.stage))
-  const leads = list.filter((p) => p.status === 'active' && ['lead', 'discovery'].includes(p.stage))
+  const leads = list.filter((p) => p.status === 'active' && ['lead', 'discovery'].includes(p.stage) && !isSnoozed(p))
   const paused = list.filter((p) => p.status === 'active' && ['hold', 'maintenance'].includes(p.stage))
   const finished = list
     .filter((p) => p.status !== 'active')
