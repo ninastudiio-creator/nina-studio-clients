@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
-import { daysSince, isSnoozed, shortDate, todayKey, whatsappHref } from './lib'
+import { SNOOZE_OPTIONS as SNOOZE, dayKeyPlus as plusDays, daysSince, isSnoozed, shortDate, whatsappHref } from './lib'
 
 // Website leads: website projects at the lead / discovery stage.
 // From here a lead moves on (call held, closed → work starts) or is marked as not closed, with a reason.
@@ -11,14 +11,8 @@ const SOURCES = ['אינסטגרם', 'המלצה', 'גוגל', 'לקוחה חו�
 const LOST = ['יקר לה', 'בחרה מישהו אחר', 'לא ענתה', 'לא הזמן', 'לא מתאים לי']
 const LEAD_STAGES = ['lead', 'discovery']
 const STAGE_TEXT = { lead: 'ליד חדש', discovery: 'שיחת אפיון' }
-const SNOOZE = [['שבוע', 7], ['שבועיים', 14], ['חודש', 30]]
 const UNSNOOZE = { snooze_until: null, snooze_note: null }
 
-function plusDays(n) {
-  const d = new Date()
-  d.setDate(d.getDate() + n)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 export default function WebLeads() {
   const [list, setList] = useState(null)

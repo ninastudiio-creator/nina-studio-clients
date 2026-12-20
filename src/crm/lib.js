@@ -135,3 +135,18 @@ export function todayKey() {
 
 // A lead set aside until a date that hasn't come yet.
 export const isSnoozed = (p) => !!p.snooze_until && p.snooze_until > todayKey()
+
+// Last touch with an album lead: contact, stage change, or the day she came back from snooze.
+export function leadTouch(l) {
+  const t = l.last_contact_at || l.stage_since
+  return l.snooze_until && l.snooze_until > (t || '') ? l.snooze_until : t
+}
+
+// 'YYYY-MM-DD' n days from today (local time).
+export function dayKeyPlus(n) {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+export const SNOOZE_OPTIONS = [['שבוע', 7], ['שבועיים', 14], ['חודש', 30]]

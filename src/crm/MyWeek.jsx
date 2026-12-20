@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
-import { daysSince, isLate, money, shortDate, stageOf, useStages } from './lib'
+import { daysSince, isLate, isSnoozed, leadTouch, money, shortDate, stageOf, useStages } from './lib'
 import { parseTask } from './quickAdd'
 import { marketingBehind, planWeek, taskScore } from './planning'
 import {
@@ -77,7 +77,7 @@ export default function MyWeek() {
       supabase.from('crm_settings').select('value').eq('key', 'marketing_goal').maybeSingle(),
       supabase
         .from('leads')
-        .select('id, client_id, name, stage, stage_since, last_contact_at')
+        .select('id, client_id, name, stage, stage_since, last_contact_at, snooze_until')
         .in('stage', ['new', 'talking', 'offer_sent']),
       supabase
         .from('project_payments')
@@ -318,7 +318,8 @@ function buildDerived({ open, finished = [], orders, albumStages, leads, payment
   }
 
   for (const l of leads) {
-    const since = l.last_contact_at || l.stage_since
+    if (isSnoozed(l)) continue
+    const since = leadTouch(l)
     const days = daysSince(since)
     if (!(l.stage in LEAD_LATE) || days <= LEAD_LATE[l.stage] || withLead.has(l.id)) continue
     if (finished.some((x) => x.lead_id === l.id && x.done_at >= addDays(localDate(), -LEAD_LATE[l.stage]))) continue

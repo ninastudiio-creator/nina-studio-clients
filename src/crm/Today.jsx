@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
-import { ORDER_FIELDS, PRODUCTS_SHORT, stageSinceText, daysSince, daysText, isLate, stageOf, useStages } from './lib'
+import { ORDER_FIELDS, PRODUCTS_SHORT, stageSinceText, daysSince, daysText, isLate, isSnoozed, leadTouch, stageOf, useStages } from './lib'
 
 const HEBREW_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
 
@@ -60,9 +60,9 @@ export default function Today() {
     ]).then(([o, c]) => setReviewCount((o.count || 0) + (c.count || 0)))
     supabase
       .from('leads')
-      .select('id, name, phone, stage, stage_since, last_contact_at')
+      .select('id, name, phone, stage, stage_since, last_contact_at, snooze_until')
       .in('stage', ['new', 'talking', 'offer_sent'])
-      .then(({ data }) => setLeads(data || []))
+      .then(({ data }) => setLeads((data || []).filter((l) => !isSnoozed(l))))
   }, [])
 
   const now = new Date()
@@ -90,7 +90,7 @@ export default function Today() {
   const inShipping = elsewhere.filter((o) => o.stage === 'shipping').sort(byAge)
   const late = elsewhere.filter((o) => isLate(stages, o) && owner(o) !== 'neutral').sort(byAge)
   const LEAD_LATE = { new: 1, talking: 5, offer_sent: 4 }
-  const followUps = leads.filter((l) => daysSince(l.last_contact_at || l.stage_since) > LEAD_LATE[l.stage])
+  const followUps = leads.filter((l) => daysSince(leadTouch(l)) > LEAD_LATE[l.stage])
   const recent = loading ? [] : orders.filter((o) => daysSince(o.created_at) <= 2 && !o.legacy_ref)
   const toCheck = late.length + onHold.length + followUps.length + (reviewCount > 0 ? 1 : 0)
 

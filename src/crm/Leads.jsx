@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import CrmLayout from './CrmLayout'
-import { PRODUCTS, daysSince, daysText, whatsappHref } from './lib'
+import { PRODUCTS, SNOOZE_OPTIONS, dayKeyPlus, daysSince, daysText, isSnoozed, leadTouch, shortDate, whatsappHref } from './lib'
 
 const LEAD_STAGES = [
   { key: 'new', label: 'פנייה חדשה', owner: 'me', late: 1 },
@@ -19,6 +19,9 @@ function LeadEditor({ lead, onClose, onSaved }) {
   const navigate = useNavigate()
   const [form, setForm] = useState(lead.id ? lead : { ...EMPTY })
   const [busy, setBusy] = useState(false)
+  const [snoozing, setSnoozing] = useState(false)
+  const [snoozeNote, setSnoozeNote] = useState('')
+  const [pickDate, setPickDate] = useState('')
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
 
   async function save(extra = {}) {
@@ -29,6 +32,8 @@ function LeadEditor({ lead, onClose, onSaved }) {
       notes: form.notes, ...extra,
     }
     if (extra.stage && extra.stage !== lead.stage) row.stage_since = new Date().toISOString()
+    // Moving the lead on, or talking to her, ends an old snooze.
+    if (!('snooze_until' in extra) && (extra.stage || extra.last_contact_at)) Object.assign(row, { snooze_until: null, snooze_note: null })
     const res = lead.id
       ? await supabase.from('leads').update(row).eq('id', lead.id)
       : await supabase.from('leads').insert({ ...row, last_contact_at: new Date().toISOString() })
@@ -108,10 +113,28 @@ function LeadEditor({ lead, onClose, onSaved }) {
             ))}
             <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => save({ last_contact_at: new Date().toISOString() })}>דיברנו היום</button>
             <button className="btn btn-secondary btn-sm" disabled={busy} onClick={convert}>🎉 הזמינה!</button>
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setSnoozing((v) => !v)}>בהמתנה</button>
             <button className="btn btn-danger btn-sm" disabled={busy} onClick={markLost}>לא רלוונטי</button>
           </>
         )}
       </div>
+      {snoozing && (
+        <div className="wl-why" style={{ marginTop: 10, maxWidth: 'none' }}>
+          <span className="muted">עד מתי?</span>
+          {SNOOZE_OPTIONS.map(([label, n]) => (
+            <button key={n} className="chip" disabled={busy} onClick={() => save({ snooze_until: dayKeyPlus(n), snooze_note: snoozeNote.trim() || null })}>
+              {label}
+            </button>
+          ))}
+          <input type="date" className="wl-date" min={dayKeyPlus(1)} value={pickDate} onChange={(e) => setPickDate(e.target.value)} aria-label="תאריך אחר" />
+          {pickDate && (
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => save({ snooze_until: pickDate, snooze_note: snoozeNote.trim() || null })}>
+              אישור
+            </button>
+          )}
+          <input type="text" className="wl-snooze-note" placeholder="סיבה (לא חובה)" value={snoozeNote} onChange={(e) => setSnoozeNote(e.target.value)} aria-label="סיבה" />
+        </div>
+      )}
     </div>
   )
 }
@@ -121,6 +144,7 @@ export default function Leads() {
   const [leads, setLeads] = useState(null)
   const [editing, setEditing] = useState(null)
   const [showClosed, setShowClosed] = useState(false)
+  const [showSnoozed, setShowSnoozed] = useState(false)
 
   async function load() {
     const { data } = await supabase.from('leads').select('*').order('created_at', { ascending: false })
@@ -131,9 +155,12 @@ export default function Leads() {
     load()
   }, [])
 
-  const open = (leads || []).filter((l) => !CLOSED[l.stage])
+  const active = (leads || []).filter((l) => !CLOSED[l.stage])
+  const snoozed = active.filter(isSnoozed).sort((a, b) => a.snooze_until.localeCompare(b.snooze_until))
+  // Leads back from snooze go first in their column.
+  const open = active.filter((l) => !isSnoozed(l)).sort((a, b) => !!b.snooze_until - !!a.snooze_until)
   const closed = (leads || []).filter((l) => CLOSED[l.stage])
-  const lastTouch = (l) => l.last_contact_at || l.stage_since
+  const lastTouch = leadTouch
   const isLateLead = (l) => daysSince(lastTouch(l)) > (LEAD_STAGES.find((s) => s.key === l.stage)?.late ?? 99)
   const won = closed.filter((l) => l.stage === 'won').length
 
@@ -166,6 +193,7 @@ export default function Leads() {
           <div className="kpis">
             <div className="kpi"><b>{open.length}</b><span>לידים פתוחים</span></div>
             <div className="kpi"><b>{open.filter(isLateLead).length}</b><span>צריכות פולואפ</span></div>
+            {snoozed.length > 0 && <div className="kpi"><b>{snoozed.length}</b><span>בהמתנה</span></div>}
             <div className="kpi"><b>{won}</b><span>הפכו ללקוחות</span></div>
             <div className="kpi"><b>{closed.length ? Math.round((won / closed.length) * 100) : 0}%</b><span>אחוז סגירה</span></div>
           </div>
@@ -184,6 +212,7 @@ export default function Leads() {
                       onClick={() => setEditing(l)}
                     >
                       <div className="name">{l.name || l.phone}</div>
+                      {l.snooze_until && <span className="wl-back" style={{ marginInlineStart: 0 }}>חזר מהמתנה{l.snooze_note ? ` · ${l.snooze_note}` : ''}</span>}
                       <div className="muted">
                         {SOURCES[l.source] || 'מקור לא ידוע'}
                         {l.interest && ` · ${PRODUCTS[l.interest] || l.interest}`}
@@ -200,6 +229,36 @@ export default function Leads() {
               )
             })}
           </div>
+
+          {snoozed.length > 0 && (
+            <div className="wl-lost">
+              <button className="pc-add" onClick={() => setShowSnoozed((v) => !v)}>
+                {showSnoozed ? '▾' : '▸'} בהמתנה ({snoozed.length})
+              </button>
+              {showSnoozed && (
+                <ul>
+                  {snoozed.map((l) => (
+                    <li key={l.id}>
+                      <button className="pc-add" style={{ textAlign: 'start', color: 'var(--color-navy)' }} onClick={() => setEditing(l)}>
+                        {l.name || l.phone}
+                      </button>
+                      <span className="muted">{l.snooze_note || LEAD_STAGES.find((s) => s.key === l.stage)?.label}</span>
+                      <span className="muted">חוזרת ב-{shortDate(l.snooze_until)}</span>
+                      <button
+                        className="pc-add"
+                        onClick={async () => {
+                          await supabase.from('leads').update({ snooze_until: null, snooze_note: null }).eq('id', l.id)
+                          load()
+                        }}
+                      >
+                        להחזיר עכשיו
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '12px 0' }}>
             <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
