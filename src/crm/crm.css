@@ -1353,3 +1353,13 @@ a.pt-row:hover { background: #faf8f3; }
 .pi-foot { margin-top: 16px; text-align: start; }
 @media (max-width: 900px) { .pi-board { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .pi-board { grid-template-columns: 1fr; } }
+
+/* Compact sidebar: fits a laptop screen without scrolling; on a short window it scrolls inside the navy panel */
+@media (min-width: 761px) {
+  .crm-nav { padding: 16px 12px; gap: 1px; overflow-y: auto; scrollbar-width: none; }
+  .crm-nav::-webkit-scrollbar { display: none; }
+  .crm-nav-logo { padding: 0 10px 12px; }
+  .crm-nav a, .crm-nav button { padding: 6px 12px; line-height: 1.35; }
+  .crm-nav a.crm-nav-top { margin-bottom: 0; }
+  .crm-nav .crm-nav-group { margin-top: 8px; padding: 6px 12px 2px; }
+}

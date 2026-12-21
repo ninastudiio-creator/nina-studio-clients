@@ -16,7 +16,7 @@ export default function CrmLayout({ children }) {
     <div className="crm">
       <nav className="crm-nav">
         <div className="crm-nav-logo">
-          Nina Studio<small>מערכת לקוחות</small>
+          Nina Studio
         </div>
         <NavLink to="/home" className="crm-nav-top">השבוע שלי</NavLink>
 
