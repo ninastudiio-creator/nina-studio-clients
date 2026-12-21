@@ -7,6 +7,7 @@ import {
 } from './lib'
 
 const OWNER_ORDER = { me: 0, client: 1, neutral: 2, done: 3 }
+const HOLD = '__hold'
 
 // Click a column header to sort by it; click again to flip the direction.
 function SortTh({ label, k, sort, setSort }) {
@@ -36,6 +37,7 @@ export default function Orders() {
   const stageFilter = params.get('stage') || ''
   const mode = params.get('mode') || 'table'
   const showClosed = params.get('closed') === '1'
+  const showHold = params.get('hold') === '1'
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState({ key: 'ordered_at', dir: -1 })
 
@@ -81,14 +83,21 @@ export default function Orders() {
           (owner === 'all' || stageOf(stages, o.stage)?.owner === owner) &&
           (product === 'all' || o.product === product) &&
           (!stageFilter || o.stage === stageFilter) &&
+          (showHold ? o.flag === 'hold' : o.flag !== 'hold') &&
           (!qq || o.clients?.name?.includes(qq) || (o.clients?.phone || '').includes(qq) || o.notes.includes(qq))
       )
       .sort(cmp)
-  }, [orders, stages, owner, product, stageFilter, query, sort])
+  }, [orders, stages, owner, product, stageFilter, showHold, query, sort])
+  const holdCount = (orders || []).filter((o) => o.flag === 'hold').length
 
-  async function changeStage(order, stage) {
-    setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, stage, stage_since: new Date().toISOString() } : o)))
-    const { error } = await supabase.from('orders').update({ stage }).eq('id', order.id)
+  // The stage menu also holds "בהולד": it parks the order where it is. Picking a stage takes it off hold.
+  async function changeStage(order, value) {
+    const patch =
+      value === HOLD ? { flag: 'hold' } : order.flag === 'hold' ? { stage: value, flag: null } : { stage: value }
+    setOrders((prev) =>
+      prev.map((o) => (o.id === order.id ? { ...o, ...patch, ...(patch.stage && patch.stage !== o.stage ? { stage_since: new Date().toISOString() } : {}) } : o))
+    )
+    const { error } = await supabase.from('orders').update(patch).eq('id', order.id)
     if (error) {
       alert('העדכון נכשל')
       load()
@@ -98,7 +107,7 @@ export default function Orders() {
   async function bulkMove() {
     if (!selected.size) return
     setBusy(true)
-    const patch = { stage: bulkStage }
+    const patch = bulkStage === HOLD ? { flag: 'hold' } : { stage: bulkStage }
     if (bulkStage === 'closed') patch.needs_review = false
     const { error } = await supabase.from('orders').update(patch).in('id', [...selected])
     setBusy(false)
@@ -144,6 +153,11 @@ export default function Orders() {
           <input type="checkbox" checked={showClosed} onChange={(e) => setParam('closed', e.target.checked ? '1' : null)} />
           כולל סגורות
         </label>
+        {(holdCount > 0 || showHold) && (
+          <button className={`chip ${showHold ? 'on' : ''}`} onClick={() => setParam('hold', showHold ? null : '1')}>
+            ⏸ בהולד ({holdCount})
+          </button>
+        )}
         <span style={{ flex: 1 }} />
         <button className={`chip ${mode === 'table' ? 'on' : ''}`} onClick={() => setParam('mode', null)}>טבלה</button>
         <button className={`chip ${mode === 'board' ? 'on' : ''}`} onClick={() => setParam('mode', 'board')}>לוח</button>
@@ -203,10 +217,16 @@ export default function Orders() {
                     <td className="name">{o.clients?.name}</td>
                     <td>{productText(o)}</td>
                     <td onClick={(e) => e.stopPropagation()}>
-                      <select value={o.stage} onChange={(e) => changeStage(o, e.target.value)}>
-                        {stagesFor(stages, o.product).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                      <select value={o.flag === 'hold' ? HOLD : o.stage} onChange={(e) => changeStage(o, e.target.value)}>
+                        {stagesFor(stages, o.product).map((x) => (
+                          <option key={x.key} value={x.key}>
+                            {o.flag === 'hold' && x.key === o.stage ? `${x.label} (להוציא מהולד)` : x.label}
+                          </option>
+                        ))}
+                        <option disabled>──────</option>
+                        <option value={HOLD}>⏸ בהולד{o.flag === 'hold' ? ` · ${stageOf(stages, o.stage)?.label || ''}` : ''}</option>
                       </select>
-                      {o.flag && <> <span className="pill flag">{FLAGS[o.flag]}</span></>}
+                      {o.flag === 'repair' && <> <span className="pill flag">{FLAGS[o.flag]}</span></>}
                     </td>
                     <td><span className={`pill ${s?.owner}`}>{OWNERS[s?.owner]}</span></td>
                     <td className={`days ${isLate(stages, o) ? 'late' : ''}`}>{stageSinceText(o)}</td>
@@ -228,6 +248,7 @@ export default function Orders() {
           <span>להעביר ל:</span>
           <select value={bulkStage} onChange={(e) => setBulkStage(e.target.value)}>
             {(stages || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            <option value={HOLD}>⏸ בהולד</option>
           </select>
           <button className="btn btn-secondary btn-sm" disabled={busy} onClick={bulkMove}>
             {busy ? 'מעדכנת...' : 'העברה'}

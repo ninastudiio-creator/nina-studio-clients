@@ -1363,3 +1363,5 @@ a.pt-row:hover { background: #faf8f3; }
   .crm-nav a.crm-nav-top { margin-bottom: 0; }
   .crm-nav .crm-nav-group { margin-top: 12px; padding: 7px 12px 3px; }
 }
+.today-hold { display: inline-block; font-size: 0.82rem; margin: -4px 0 10px; text-decoration: none; }
+.today-hold:hover { text-decoration: underline; }

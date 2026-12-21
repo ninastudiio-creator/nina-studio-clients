@@ -92,7 +92,7 @@ export default function Today() {
   const LEAD_LATE = { new: 1, talking: 5, offer_sent: 4 }
   const followUps = leads.filter((l) => daysSince(leadTouch(l)) > LEAD_LATE[l.stage])
   const recent = loading ? [] : orders.filter((o) => daysSince(o.created_at) <= 2 && !o.legacy_ref)
-  const toCheck = late.length + onHold.length + followUps.length + (reviewCount > 0 ? 1 : 0)
+  const toCheck = late.length + followUps.length + (reviewCount > 0 ? 1 : 0)
 
   return (
     <CrmLayout>
@@ -109,7 +109,7 @@ export default function Today() {
             <div className="kpi"><b>{mine.length}</b><span>מחכות לך</span></div>
             <div className="kpi"><b>{atClient.length}</b><span>אצל הלקוחה</span></div>
             <div className="kpi"><b>{atPrinter.length}</b><span>בדפוס</span></div>
-            <div className="kpi"><b>{late.length + onHold.length}</b><span>כדאי לבדוק</span></div>
+            <div className="kpi"><b>{late.length}</b><span>כדאי לבדוק</span></div>
           </div>
 
           <div className="today-grid today-main">
@@ -130,6 +130,11 @@ export default function Today() {
           </div>
 
           {(toCheck > 0 || recent.length > 0 || inShipping.length > 0) && <h2 className="today-sub">כדאי להציץ</h2>}
+          {onHold.length > 0 && (
+            <Link to="/crm/orders?hold=1" className="muted today-hold">
+              ⏸ {onHold.length} הזמנות בהולד
+            </Link>
+          )}
           <div className="today-grid today-secondary">
             {inShipping.length > 0 && (
               <TodayCard accent="neutral" title={`📦 במשלוח (${inShipping.length})`}>
@@ -137,12 +142,10 @@ export default function Today() {
               </TodayCard>
             )}
 
-            {(late.length > 0 || onHold.length > 0 || reviewCount > 0) && (
-              <TodayCard accent="alert" title={`⚠️ כדאי לבדוק (${late.length + onHold.length})`}>
+            {(late.length > 0 || reviewCount > 0) && (
+              <TodayCard accent="alert" title={`⚠️ כדאי לבדוק (${late.length})`}>
                 {late.length > 0 && <div className="muted today-group">עברו יותר זמן מהרגיל</div>}
                 {late.map((o) => <OrderRow key={o.id} order={o} stages={stages} showTopic={multi.has(o.client_id)} />)}
-                {onHold.length > 0 && <div className="muted today-group">בהולד</div>}
-                {onHold.map((o) => <OrderRow key={o.id} order={o} stages={stages} showTopic={multi.has(o.client_id)} />)}
                 {reviewCount > 0 && (
                   <Link to="/crm/review" className="list-row">
                     <div>
