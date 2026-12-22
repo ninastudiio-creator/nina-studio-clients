@@ -301,8 +301,9 @@ function buildDerived({ open, finished = [], orders, albumStages, leads, payment
   for (const o of orders) {
     const stage = stageOf(albumStages, o.stage)
     if (o.flag === 'hold' || stage?.owner !== 'me' || withOrder.has(o.id)) continue
-    // Already done for this stage: waits for the order to move on, not suggested again.
-    if (finished.some((x) => x.order_id === o.id && (x.stage === o.stage || (!x.stage && x.done_at >= o.stage_since)))) continue
+    // Already done since the order entered this stage: not suggested again.
+    // An older tick doesn't count: the album may be back for another round of the same stage.
+    if (finished.some((x) => x.order_id === o.id && (!x.stage || x.stage === o.stage) && x.done_at >= o.stage_since)) continue
     items.push({
       id: `o:${o.id}`,
       title: `${o.clients?.name || 'הזמנה'} — ${stage?.label || o.stage}`,
