@@ -676,7 +676,7 @@ export function formatMinutes(m) {
 }
 
 // A small form for a new task. Arm is fixed by the screen; project optional.
-export function NewTaskForm({ arm, projects = [], projectId, onDone }) {
+export function NewTaskForm({ arm, projects = [], projectId, forceStage, onDone }) {
   const [title, setTitle] = useState('')
   const [type, setType] = useState('client')
   const [priority, setPriority] = useState('important')
@@ -697,7 +697,7 @@ export function NewTaskForm({ arm, projects = [], projectId, onDone }) {
       planned_for: planned || null,
       project_id: project || null,
       client_id: p?.client_id || null,
-      stage: p?.stage || null,
+      stage: forceStage || p?.stage || null,
     })
     setSaving(false)
     setTitle('')

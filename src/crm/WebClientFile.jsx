@@ -114,6 +114,9 @@ export default function WebClientFile() {
 
   const open = tasks.filter((t) => t.status === 'open')
   const done = tasks.filter((t) => t.status === 'done')
+  // A live site stays live. A maintenance task is a task on it with stage 'maintenance'; while one is open the status reads
+  // "maintenance task", and when the last one is done it goes back to "live" with no change to the live date.
+  const inMaintenance = project?.stage === 'live' && open.some((t) => t.stage === 'maintenance')
   const nextTask = open.find((t) => t.stage === project?.stage) || open[0]
   const totalMinutes = tasks.reduce((s, t) => s + (t.minutes_spent || 0), 0)
 
@@ -147,7 +150,11 @@ export default function WebClientFile() {
             </div>
           </div>
           <div className="hero-actions">
-            {ball && <span className={`pill ${stage?.owner === 'client' ? 'client' : stage?.owner === 'done' ? 'done' : 'me'}`}>{ball}</span>}
+            {inMaintenance ? (
+              <span className="pill me">משימת תחזוקה</span>
+            ) : (
+              ball && <span className={`pill ${stage?.owner === 'client' ? 'client' : stage?.owner === 'done' ? 'done' : 'me'}`}>{ball}</span>
+            )}
             {wa && (
               <a className="btn btn-ghost btn-sm" href={wa} target="_blank" rel="noreferrer">
                 וואטסאפ
@@ -191,7 +198,7 @@ export default function WebClientFile() {
             </ol>
             <div className="side-toggle">
               {stages
-                .filter((s) => !s.in_flow)
+                .filter((s) => !s.in_flow && s.key !== 'maintenance')
                 .map((s) => (
                   <button
                     key={s.key}
@@ -231,7 +238,7 @@ export default function WebClientFile() {
               <div className="section-head">
                 <h3>משימות בפרויקט</h3>
                 <button className="btn btn-secondary btn-sm" onClick={() => setAdding((v) => !v)}>
-                  + משימה
+                  {project.stage === 'live' ? '+ משימת תחזוקה' : '+ משימה'}
                 </button>
               </div>
               {adding && (
@@ -239,6 +246,7 @@ export default function WebClientFile() {
                   arm="websites"
                   projects={[project]}
                   projectId={project.id}
+                  forceStage={project.stage === 'live' ? 'maintenance' : undefined}
                   onDone={() => {
                     setAdding(false)
                     loadProject()

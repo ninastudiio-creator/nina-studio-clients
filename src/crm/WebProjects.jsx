@@ -46,6 +46,7 @@ export default function WebProjects() {
 
   const projectTasks = (p) => tasks.filter((x) => x.project_id === p.id)
   const minutesOf = (p) => projectTasks(p).reduce((s, x) => s + (x.minutes_spent || 0), 0)
+  const inMaint = (p) => p.stage === 'live' && projectTasks(p).some((x) => x.status === 'open' && x.stage === 'maintenance')
   const paidOf = (p) => (p.project_payments || []).filter((x) => x.paid_at).reduce((s, x) => s + Number(x.amount || 0), 0)
 
   const active = list.filter((p) => p.status === 'active' && !['lead', 'discovery', 'hold', 'maintenance'].includes(p.stage))
@@ -143,7 +144,7 @@ export default function WebProjects() {
                 </span>
               </span>
               <span>
-                <span className={`pill ${STATUS[st][1]}`}>{p.status === 'dropped' ? 'בוטל' : STATUS[st][0]}</span>
+                <span className={`pill ${inMaint(p) ? 'me' : STATUS[st][1]}`}>{p.status === 'dropped' ? 'בוטל' : inMaint(p) ? 'משימת תחזוקה' : STATUS[st][0]}</span>
               </span>
               <span>
                 {st === 'done' ? (
@@ -158,7 +159,7 @@ export default function WebProjects() {
                 )}
               </span>
               <span>
-                {st === 'done' ? (
+                {st === 'done' && !inMaint(p) ? (
                   <span className="muted">—</span>
                 ) : open[0] ? (
                   <>
