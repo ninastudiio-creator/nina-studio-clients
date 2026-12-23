@@ -462,7 +462,9 @@
 }
 
 @media (max-width: 900px) {
-  .crm { grid-template-columns: 1fr; }
+  /* Nav row keeps its own height; while a page is still loading the spare
+     screen height used to stretch the nav and the active tab's pill */
+  .crm { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .crm-nav {
     flex-direction: row;
     height: auto;
