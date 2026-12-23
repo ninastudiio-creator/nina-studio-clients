@@ -42,6 +42,11 @@ html, body {
   padding: 0;
 }
 
+/* iOS draws a dark box over a tapped link or button until the next screen paints */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background: var(--color-bg);
   color: var(--color-navy);
