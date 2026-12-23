@@ -74,7 +74,7 @@ const TIME_CHOICES = [
 ]
 
 // One task line: tick to finish; after finishing without the timer, one tap says how long it took.
-export function TaskRow({ task, onChange, showProject = true }) {
+export function TaskRow({ task, onChange, showProject = true, action = null }) {
   const [asked, setAsked] = useState(false)
   const [editing, setEditing] = useState(false)
   const [localDone, setLocalDone] = useState(null)
@@ -131,6 +131,7 @@ export function TaskRow({ task, onChange, showProject = true }) {
           <span>{whenText(task)}</span>
           {task.minutes_spent > 0 && <span>· {formatMinutes(task.minutes_spent)}</span>}
           {task.postponed >= 2 && <span className="postponed">נדחה {task.postponed} פעמים</span>}
+          {action}
         </div>
         {asked && (
           <div className="time-ask">

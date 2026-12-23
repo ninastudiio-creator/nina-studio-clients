@@ -491,19 +491,23 @@ function Focus({ open, derived, ctx, behind, onChange }) {
         {focus.map((x, i) => (
           <div key={x.id} className="focus-item">
             {(i === 0 || partOf(x) !== partOf(focus[i - 1])) && <div className="focus-part">{PART_LABEL[partOf(x)]}</div>}
-            <div className="focus-line">
-            <TaskRow task={x} onChange={onChange} />
-            <button
-              className="link-btn small"
-              title="להוציא מהפוקוס של היום"
-              onClick={async () => {
-                await updateTask(x.id, { in_focus: false, planned_for: null })
-                onChange()
-              }}
-            >
-              לא היום
-            </button>
-            </div>
+            <TaskRow
+              task={x}
+              onChange={onChange}
+              action={
+                <button
+                  type="button"
+                  className="row-action"
+                  title="להוציא מהפוקוס של היום"
+                  onClick={async () => {
+                    await updateTask(x.id, { in_focus: false, planned_for: null })
+                    onChange()
+                  }}
+                >
+                  לא היום
+                </button>
+              }
+            />
           </div>
         ))}
       </div>
