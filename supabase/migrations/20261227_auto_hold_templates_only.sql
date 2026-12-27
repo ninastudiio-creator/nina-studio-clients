@@ -1,0 +1,3 @@
+-- Auto-hold (a month with no movement at the client) applies to templates only. Personal-design and wedding albums stay visible
+-- so Hagar follows up. Shipping auto-close is unchanged. (Applied to the project by hand; this file keeps the repo in step.)
+-- See function public.auto_tidy_orders(): the hold step now also requires o.product = 'template'.
