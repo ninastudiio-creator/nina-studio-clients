@@ -147,9 +147,12 @@ function OrderCard({ order: initial, stages, defaultOpen, onChanged }) {
           </button>
         ))}
       </div>
-      {next && order.stage !== 'closed' && (
+      {order.stage !== 'closed' && (
         <div className="btn-row" style={{ marginBottom: 16 }}>
-          <button className="btn btn-primary btn-sm" onClick={() => moveTo(next.key)}>העבירי ל"{next.label}" ←</button>
+          {next && <button className="btn btn-primary btn-sm" onClick={() => moveTo(next.key)}>העבירי ל"{next.label}" ←</button>}
+          <button className="btn btn-ghost btn-sm" onClick={() => set('flag', order.flag === 'hold' ? null : 'hold')}>
+            {order.flag === 'hold' ? '▶ להוציא מהולד' : '⏸ להעביר להולד'}
+          </button>
           <button className="btn btn-ghost btn-sm" onClick={() => moveTo('closed')}>סגירה</button>
         </div>
       )}
