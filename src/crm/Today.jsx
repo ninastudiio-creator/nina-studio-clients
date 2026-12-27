@@ -82,17 +82,16 @@ export default function Today() {
     .sort((a, b) => (b.stage === 'awaiting_print') - (a.stage === 'awaiting_print') || byAge(a, b))
   // Moving along at the client / printer, within the normal time.
   const elsewhere = open.filter((o) => ['client', 'neutral'].includes(owner(o)))
-  const inProgress = elsewhere.filter((o) => !isLate(stages, o)).sort(byAge)
-  const atClient = inProgress.filter((o) => owner(o) === 'client')
+  // Everything waiting on the client stays in her list, however long it takes (the age turns red); it never moves to "worth checking".
+  const atClient = elsewhere.filter((o) => owner(o) === 'client').sort(byAge)
   // Printing and shipping never drop out of their lists however long they take: an old one may mean something went wrong.
   // Shipping is closed by hand (Hagar tells the bot / CRM).
   const atPrinter = elsewhere.filter((o) => o.stage === 'printing').sort(byAge)
   const inShipping = elsewhere.filter((o) => o.stage === 'shipping').sort(byAge)
-  const late = elsewhere.filter((o) => isLate(stages, o) && owner(o) !== 'neutral').sort(byAge)
   const LEAD_LATE = { new: 1, talking: 5, offer_sent: 4 }
   const followUps = leads.filter((l) => daysSince(leadTouch(l)) > LEAD_LATE[l.stage])
   const recent = loading ? [] : orders.filter((o) => daysSince(o.created_at) <= 2 && !o.legacy_ref)
-  const toCheck = late.length + followUps.length + (reviewCount > 0 ? 1 : 0)
+  const toCheck = followUps.length + (reviewCount > 0 ? 1 : 0)
 
   return (
     <CrmLayout>
@@ -109,7 +108,7 @@ export default function Today() {
             <div className="kpi"><b>{mine.length}</b><span>מחכות לך</span></div>
             <div className="kpi"><b>{atClient.length}</b><span>אצל הלקוחה</span></div>
             <div className="kpi"><b>{atPrinter.length}</b><span>בדפוס</span></div>
-            <div className="kpi"><b>{late.length}</b><span>כדאי לבדוק</span></div>
+            <div className="kpi"><b>{toCheck}</b><span>כדאי לבדוק</span></div>
           </div>
 
           <div className="today-grid today-main">
@@ -142,10 +141,8 @@ export default function Today() {
               </TodayCard>
             )}
 
-            {(late.length > 0 || reviewCount > 0) && (
-              <TodayCard accent="alert" title={`⚠️ כדאי לבדוק (${late.length})`}>
-                {late.length > 0 && <div className="muted today-group">עברו יותר זמן מהרגיל</div>}
-                {late.map((o) => <OrderRow key={o.id} order={o} stages={stages} showTopic={multi.has(o.client_id)} />)}
+            {reviewCount > 0 && (
+              <TodayCard accent="alert" title={`⚠️ כדאי לבדוק (${reviewCount})`}>
                 {reviewCount > 0 && (
                   <Link to="/crm/review" className="list-row">
                     <div>
